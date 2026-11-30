@@ -1,0 +1,700 @@
+# Implementation notes
+
+Choices that the pre-analysis plan does not fix, and any deviation from it, in the order they were made. Each
+entry is dated and written before the code it describes is run on real data.
+
+## 30/11/2026: downloads (`code/00_download.py`)
+
+**Groups and addresses** (all checked on 30/11/2026; the data themselves are not downloaded yet, that run happens on
+the user's computer, which reaches the DATASUS FTP; the cloud does not).
+
+| Group | Source and address | Check |
+|---|---|---|
+| `sih` | DATASUS FTP, `ftp://ftp.datasus.gov.br/dissemin/publicos/SIHSUS/200801_/Dados/RD{UF}{AA}{MM}.dbc`, 27 UFs, 01/2015 to 12/2025 | directory listing: all 3,564 files exist (6,074 RD files in the directory in total); sizes not summed |
+| `cnes_st` | `.../CNES/200508_/Dados/ST/ST{UF}{AA}{MM}.dbc`, same period | listing: all 3,564 exist |
+| `cnes_lt` | `.../CNES/200508_/Dados/LT/LT{UF}{AA}06.dbc`, June 2015-2025 | listing: all 297 exist |
+| `cnes_pf` | `.../CNES/200508_/Dados/PF/PF{UF}{AA}06.dbc`, June 2015-2025 | listing: all 297 exist |
+| `cnes_base` | `ftp://ftp.datasus.gov.br/cnes/BASE_DE_DADOS_CNES_201706.ZIP` (340 MB) and `..._202506.ZIP` (640 MB) | sizes by `SIZE`; the zip directory and the header of `tbEstabelecimento201706.csv` were read: it has `NU_LATITUDE`, `NU_LONGITUDE`, `DT_ATU_GEO`, `CO_NATUREZA_JUR`, `CO_ESTADO_GESTOR`, `CO_MUNICIPIO_GESTOR`. The oldest dump on the FTP is 01/2017 (monthly to 10/2026). **Not yet checked:** the share of establishments with coordinates (first step of the next task that uses them); the dump of 06/2017 is the oldest dump close to the start of the period, and 06/2025 the newest within it |
+| `ibge`, seats | IBGE, `https://geoftp.ibge.gov.br/organizacao_do_territorio/estrutura_territorial/localidades/Localidades_do_Brasil/2022/Localidades_Brasil_shp.zip` (4.5 MB) | HTTP 200, downloaded: 96,163 localities, fields `CD_MUN`, `NM_LOCALID`, `SCT_LOCALI`, `LAT_LOCALI`, `LONG_LOCAL`; `SCT_LOCALI` = Sede Municipal (5,569) + Capital Estadual (26) + Capital Federal (1) covers the 5,570 municipalities. The 2010 file (`cadastro_de_localidades_selecionadas_2010`) is the older alternative |
+| `ibge`, population | IBGE SIDRA API, `https://apisidra.ibge.gov.br/values/t/6579/n6/all/v/9324/p/2015,...,2021,2024,2025` (JSON, 13.6 MB) | HTTP 200, 50,139 values. **Table 6579 has no 2022 and no 2023**: those years need another rule (the Census 2022 count below for 2022; 2023 is a decision to take before the model is built) |
+| `ibge`, urbanization | IBGE SIDRA API, `.../values/t/9923/n6/all/v/93/p/2022/c1/all` (Census 2022: resident population, total/urban/rural, JSON, 5 MB) | HTTP 200, 16,710 values (5,570 x 3) |
+| `ibge`, IDHM 2010 | Atlas do Desenvolvimento Humano no Brasil (PNUD/Ipea/FJP), series `ADH_IDHM` served by Ipeadata, `https://ipeadata.gov.br/api/odata4/ValoresSerie(SERCODIGO='ADH_IDHM')` (JSON, 2.4 MB) | HTTP 200; 5,564 municipalities for each of 1991, 2000 and 2010 (IBGE 7-digit code in `TERCODIGO`). The Atlas site (`atlasbrasil.org.br`) answers 200 but lists its downloads through a page that needs an access key; I did not use that key, so the Ipeadata copy of the same series is the source |
+| `ibge`, health regions | DATASUS territorial base, `ftp://ftp.datasus.gov.br/territorio/tabelas/2026/06-base_territorial_jun26.zip` (1.7 MB) | zip directory read: `tb_municip`, `tb_regsaud`, `tb_regmetr`, `tb_uf`, `tb_terrcid` and others, each with layout; the folder has monthly bases from 2023 to 06/2026. Which health region applies to each year is not settled (a single base of 06/2026 is downloaded) |
+
+**Retry policy.** The FTP accepted listings and then refused connections on 30/11/2026 (it refused many connections during the checks, and
+answered again a few seconds later). `download` retries `ConnectionRefusedError`, other `OSError`s, socket timeouts, `ftplib.error_temp`, `error_reply` and `error_proto` up to 5
+attempts, pausing 5, 10, 20, 40 s (doubled, at most 120 s). Existing files whose checksum is recorded are trusted and not read again on a normal call (`--verificar` re-hashes them and downloads again any that differ), so later calls spend the whole budget on new files. A file is fetched into `NAME.part`, which is kept when a call is cut and resumed from its size on the next call (FTP `REST`, HTTP `Range`; a `.part` longer than the file, or a server that ignores `Range`, restarts from zero), and renamed when
+complete; the FTP transfer is accepted only if the server's final reply is 226 and the byte count equals `SIZE`, and
+an HTTP one only if it equals `Content-Length`. A missing file (FTP 550, HTTP 404) is not retried: it is reported as
+missing, not as an error, and is asked for again on the next call. After two files in a row give up, the run stops
+and exits with status 2 (files left), so the next call resumes. The CLI is `python code/00_download.py GRUPO
+--segundos 150` (**superseded**: default 90 s, `--sem-limite` for a run without budget, socket timeouts capped at the time left; entry "final review fixes" below); a file that does not finish within the budget keeps its `.part`, so `cnes_base` (340 and 640 MB) finishes over several calls. Checksums go to
+`DATA_SHA256SUMS.txt` (`sha256  path`, path relative to the repository root, sorted), one line per file, after each file.
+The real FTP fetcher was run on the user's computer, in `/tmp` only, on three small CNES files: it fetched
+`LTAC1506.dbc` (3,194 bytes, the size the server reports), `LTAC1507.dbc`, and reported `LTAC9999.dbc` as missing.
+
+**Layouts (dictionaries).** The documents are on the FTP: SIH `ftp://ftp.datasus.gov.br/dissemin/publicos/SIHSUS/200801_/Doc/IT_SIHSUS_1603.pdf`
+(technical note of 03/2016) and `.../SIHSUS/200801_/Auxiliar/TAB_SIH.zip` (auxiliary tables); CNES
+`.../CNES/200508_/doc/IT_CNES_1706.pdf` and `.../CNES/200508_/Auxiliar/TAB_CNES.zip`. None was downloaded. There is no dictionary per period, so the
+field list was read from the header of the `.dbc` itself (a `.dbc` is a DBF whose header is not compressed; only the first KB of each file were read, in `/tmp` of the user's computer, nothing saved). **This is a sample, not a check of the data:** one UF
+and one month per year. Every file's header is read and compared with these lists when the files are reduced (a later task reads every file); nothing here is a claim about the other UFs or months.
+
+- `RD`, UF SP, June of 2015, 2018, 2020, 2023 and 2025 (five files). Name, type and length of the fields are identical in 2015, 2018, 2020 and 2023 (113 fields); the 2025 file has one more, `FONTE_ORC`. The month when `FONTE_ORC` appeared (between 06/2023 and 06/2025) was not found. The 113 fields of 2015-2023, in file order: `UF_ZI ANO_CMPT MES_CMPT ESPEC CGC_HOSP N_AIH IDENT CEP MUNIC_RES NASC SEXO UTI_MES_IN UTI_MES_AN UTI_MES_AL UTI_MES_TO MARCA_UTI UTI_INT_IN UTI_INT_AN UTI_INT_AL UTI_INT_TO DIAR_ACOM QT_DIARIAS PROC_SOLIC PROC_REA VAL_SH VAL_SP VAL_SADT VAL_RN VAL_ACOMP VAL_ORTP VAL_SANGUE VAL_SADTSR VAL_TRANSP VAL_OBSANG VAL_PED1AC VAL_TOT VAL_UTI US_TOT DT_INTER DT_SAIDA DIAG_PRINC DIAG_SECUN COBRANCA NATUREZA NAT_JUR GESTAO RUBRICA IND_VDRL MUNIC_MOV COD_IDADE IDADE DIAS_PERM MORTE NACIONAL NUM_PROC CAR_INT TOT_PT_SP CPF_AUT HOMONIMO NUM_FILHOS INSTRU CID_NOTIF CONTRACEP1 CONTRACEP2 GESTRISCO INSC_PN SEQ_AIH5 CBOR CNAER VINCPREV GESTOR_COD GESTOR_TP GESTOR_CPF GESTOR_DT CNES CNPJ_MANT INFEHOSP CID_ASSO CID_MORTE COMPLEX FINANC FAEC_TP REGCT RACA_COR ETNIA SEQUENCIA REMESSA AUD_JUST SIS_JUST VAL_SH_FED VAL_SP_FED VAL_SH_GES VAL_SP_GES VAL_UCI MARCA_UCI DIAGSEC1 DIAGSEC2 DIAGSEC3 DIAGSEC4 DIAGSEC5 DIAGSEC6 DIAGSEC7 DIAGSEC8 DIAGSEC9 TPDISEC1 TPDISEC2 TPDISEC3 TPDISEC4 TPDISEC5 TPDISEC6 TPDISEC7 TPDISEC8 TPDISEC9`. The 2025 file: the same, plus `FONTE_ORC` at the end.
+- `LT`, UF AC, June 2015 and June 2025: the same 28 fields in both: `CNES CODUFMUN REGSAUDE MICR_REG DISTRSAN DISTRADM TPGESTAO PF_PJ CPF_CNPJ NIV_DEP CNPJ_MAN ESFERA_A ATIVIDAD RETENCAO NATUREZA CLIENTEL TP_UNID TURNO_AT NIV_HIER TERCEIRO TP_LEITO CODLEITO QT_EXIST QT_CONTR QT_SUS QT_NSUS COMPETEN NAT_JUR`.
+- `PF`, UF AC, June 2015 and June 2025: the same 40 fields in both: `CNES CODUFMUN REGSAUDE MICR_REG DISTRSAN DISTRADM TPGESTAO PF_PJ CPF_CNPJ NIV_DEP CNPJ_MAN ESFERA_A ATIVIDAD RETENCAO NATUREZA CLIENTEL TP_UNID TURNO_AT NIV_HIER TERCEIRO CPF_PROF CPFUNICO CBO CBOUNICO NOMEPROF CNS_PROF CONSELHO REGISTRO VINCULAC VINCUL_C VINCUL_A VINCUL_N PROF_SUS PROFNSUS HORAOUTR HORAHOSP HORA_AMB COMPETEN UFMUNRES NAT_JUR`. `CPF_PROF` and `CNS_PROF` are personal identifiers: the next steps must drop them before anything is saved outside the raw folder.
+- `ST`, UF AC, June 2015: 201 fields: `CNES CODUFMUN COD_CEP CPF_CNPJ PF_PJ NIV_DEP CNPJ_MAN COD_IR REGSAUDE MICR_REG DISTRSAN DISTRADM VINC_SUS TPGESTAO ESFERA_A RETENCAO ATIVIDAD NATUREZA CLIENTEL TP_UNID TURNO_AT NIV_HIER TP_PREST CO_BANCO CO_AGENC C_CORREN CONTRATM DT_PUBLM CONTRATE DT_PUBLE ALVARA DT_EXPED ORGEXPED AV_ACRED CLASAVAL DT_ACRED AV_PNASS DT_PNASS GESPRG1E GESPRG1M GESPRG2E GESPRG2M GESPRG4E GESPRG4M NIVATE_A GESPRG3E GESPRG3M GESPRG5E GESPRG5M GESPRG6E GESPRG6M NIVATE_H QTLEITP1 QTLEITP2 QTLEITP3 LEITHOSP QTINST01 QTINST02 QTINST03 QTINST04 QTINST05 QTINST06 QTINST07 QTINST08 QTINST09 QTINST10 QTINST11 QTINST12 QTINST13 QTINST14 URGEMERG QTINST15 QTINST16 QTINST17 QTINST18 QTINST19 QTINST20 QTINST21 QTINST22 QTINST23 QTINST24 QTINST25 QTINST26 QTINST27 QTINST28 QTINST29 QTINST30 ATENDAMB QTINST31 QTINST32 QTINST33 CENTRCIR QTINST34 QTINST35 QTINST36 QTINST37 CENTROBS QTLEIT05 QTLEIT06 QTLEIT07 QTLEIT08 QTLEIT09 QTLEIT19 QTLEIT20 QTLEIT21 QTLEIT22 QTLEIT23 QTLEIT32 QTLEIT34 QTLEIT38 QTLEIT39 QTLEIT40 CENTRNEO ATENDHOS SERAP01P SERAP01T SERAP02P SERAP02T SERAP03P SERAP03T SERAP04P SERAP04T SERAP05P SERAP05T SERAP06P SERAP06T SERAP07P SERAP07T SERAP08P SERAP08T SERAP09P SERAP09T SERAP10P SERAP10T SERAP11P SERAP11T SERAPOIO RES_BIOL RES_QUIM RES_RADI RES_COMU COLETRES COMISS01 COMISS02 COMISS03 COMISS04 COMISS05 COMISS06 COMISS07 COMISS08 COMISS09 COMISS10 COMISS11 COMISS12 COMISSAO AP01CV01 AP01CV02 AP01CV05 AP01CV06 AP01CV03 AP01CV04 AP02CV01 AP02CV02 AP02CV05 AP02CV06 AP02CV03 AP02CV04 AP03CV01 AP03CV02 AP03CV05 AP03CV06 AP03CV03 AP03CV04 AP04CV01 AP04CV02 AP04CV05 AP04CV06 AP04CV03 AP04CV04 AP05CV01 AP05CV02 AP05CV05 AP05CV06 AP05CV03 AP05CV04 AP06CV01 AP06CV02 AP06CV05 AP06CV06 AP06CV03 AP06CV04 AP07CV01 AP07CV02 AP07CV05 AP07CV06 AP07CV03 AP07CV04 ATEND_PR DT_ATUAL COMPETEN NAT_JUR`.
+- `ST`, UF AC, June 2025: **not verified.** Reading the header by the header length gave 208 fields, the 201 above plus `AP01CV07` ... `AP07CV07` (seven fields), with the same last four (`ATEND_PR DT_ATUAL COMPETEN NAT_JUR`); a first read that stopped at the first terminator byte had run into non-text bytes, so this header must be read again, completely, before the number 208 is relied on. The year when the layout changed (between 2015 and 2025) was not found.
+
+**Rulings of the controller (30/11/2026).** IDHM 2010 comes from the Ipeadata copy of the Atlas series `ADH_IDHM` (accepted). Population of 2023 is the linear interpolation between the Census 2022 count and the 2024 estimate. The health regions of the 2026 base are used for all years.
+
+## 30/11/2026: SIH reduction (`code/01_sih.py`, `code/dbc.py`)
+
+Written before the code is run on real data; the reduction of the real files happens after the author approves the code. Tests use synthetic frames and synthetic DBF files; the comparison with pyreaddbc reads an official DATASUS `.dbc` from `data/raw/datasus/` when one is present and is skipped otherwise.
+
+**Reading the files without pyreaddbc.** The machine that will run the reduction has Python 3.10, pandas 2.3.3, numpy 2.2.6 and gcc, and no pyreaddbc or pyarrow. `code/dbc.py` compiles zlib's `contrib/blast` (vendored, zlib license, `code/vendor/blast/`) into `build/blast` (not tracked), writes header + decompressed body of each `.dbc` as a DBF (header length = little-endian uint16 at bytes 8-9, then 4 bytes of CRC, then the PKWare-imploded records) and reads the DBF with numpy (`S<len>` fields, latin-1, stripped, deleted records `*` skipped). Written from the format description, not from pyreaddbc (AGPL). Run time needs only the standard library, numpy and pandas (plus gcc once); `requirements.txt` keeps pyreaddbc only as a development dependency of one comparison test and no longer lists pyarrow. Tests: `test_dbc_para_dbf_handbuilt_body` runs everywhere gcc exists (header + CRC + the 8-byte implode stream of blast.c, `00 04 82 24 25 8f 80 7f` = `AIAIAIAIAIAIA`); `test_official_dbc_header_consistent_with_body` checks, on an official file when present, that the decompressed body fits the header's record count and length, without pyreaddbc; `tests/test_dbc.py` also compares our DBF with pyreaddbc's (byte for byte) and our values with dbfread's, on the first `*.dbc` found under `data/raw/datasus/` (not committed), and is skipped with a stated reason when there is none. During development it was run on `tests/data/sids.dbc` of the pyreaddbc repository (AlertaDengue/pyreaddbc, AGPL-3.0; 5,355 bytes, 100 records; byte-identical DBF and equal values), a file that is **not** committed here because this repository is MIT and carries no AGPL material. The comparison is re-run on an official DATASUS file before the real reduction. The derived files are `.csv.gz` (all columns text, read with `le_derivado`), not parquet; `diag_sec` is one string, codes joined by `;`.
+
+**Sources of the codes.** The official layout note `IT_SIHSUS_1603.pdf` (Task 2) could not be fetched from the cloud session (the FTP host does not resolve there). The codes below come from two other official or official-based documents, both read on 30/11/2026: (M) Ministerio da Saude, *Manual Tecnico do Sistema de Informacao Hospitalar*, Serie A, Brasilia, 2007 (OS 2007/0066; copy read: `rfsaldanha.github.io/sis/assets/sih/07_0066_M.pdf`), which documents the input file SISAIH01, and (I) Cerqueira, Alves, Coelho, Reis and Lima, *Uma analise da base de dados do Sistema de Informacao Hospitalar entre 2001 e 2018*, Ipea, 2019 (ISBN 978-85-7811-357-5; `repositorio.ipea.gov.br/bitstream/11058/9409/1/...pdf`), whose appendix A copies the DATASUS data dictionary of the RD files year by year ("Fonte: DATASUS") and appendix C its code tables. Page numbers are the printed ones. **Every code below must be compared with `IT_SIHSUS_1603.pdf` on the user's computer before the first real run.**
+
+**Field mapping.** The RD layout is the same in the five sampled files of 2015-2025 (113 fields, plus `FONTE_ORC` in 2025; Task 2 entry above), so there is one mapping for the whole period; a file missing a required field stops the run with the file name.
+
+| Ours | RD field | Note |
+|---|---|---|
+| `id_aih` | `N_AIH` | 13 digits: UF (2), year of issue (2), type (1; 1 general, 2 CNRAC, 5 elective medium complexity), sequence (7), check digit (1); CNRAC series start with 99 (I, pp. 21-22) |
+| `competencia` | file name `RD{UF}{AA}{MM}` | AAAAMM of processing |
+| `cnes` | `CNES` | |
+| `munic_res`, `munic_mov` | `MUNIC_RES`, `MUNIC_MOV` | residence, hospital |
+| `idade` | `IDADE`, `COD_IDADE` | years, see table |
+| `sexo` | `SEXO` | raw code |
+| `diag_princ` | `DIAG_PRINC` | |
+| `diag_sec` | `DIAGSEC1`..`DIAGSEC9`, then `DIAG_SECUN`, de-duplicated in that order | **Superseded** by the entry "final review fixes" below: `diag_sec` holds only the valid ICD-10 codes of `DIAGSEC1-9`, and `DIAG_SECUN` has its own column `diag_secun`. `DIAG_SECUN` is the field up to 2014; `DIAGSEC1-9` and `TPDISEC1-9` were added in 2014 but "not used" that year and used from 2015, when `DIAG_SECUN` was zeroed (I, quadro A.14, p. 112; text on 2014-2015, pp. 30-31; missing share, p. 32). The 2015-2025 files carry both; the union covers a file that fills either. `TPDISEC` (type of secondary diagnosis, present on admission or acquired) is not kept: its codes are not confirmed and the brief does not list it. **Superseded** by the entry "pre-admission comorbidities" below: kept as `diag_sec_tipo` |
+| `car_int`, `dt_inter` | `CAR_INT`, `DT_INTER` | raw; `DT_INTER` is `aaaammdd` |
+| outcomes (sealed) | `MORTE` (0 no, 1 yes: I, quadro A.15, p. 115), `COBRANCA` (reason for billing, I quadro C.3, p. 136), `DIAS_PERM`, `DT_SAIDA`, `UTI_MES_TO` as `uti_dias` (total ICU days in the stay: I quadro A.15, p. 113), `VAL_TOT` | kept as the text read from the file |
+
+**Code tables** (named constants in `code/01_sih.py`).
+
+| Table | Values | Source | Status |
+|---|---|---|---|
+| `CONDICOES` | `iam` I21-I22; `avc` I60-I64; `ic` I50; `pneumonia` J12-J18 (three-character block of the principal diagnosis) | design, section Population (as Machado et al. 2016) | design decision |
+| `IDENT_NORMAL` | `1` normal AIH. `3` continuation (AIH with more than 14 SP records), `4` civil registry, `5` long stay (psychiatry, prolonged care, home care): all dropped | M, item 7.4.4, field 010 (p. 28) and item 3.3.3 (p. 17); I, quadro A.15 (p. 113) | confirmed in both |
+| `UNIDADE_IDADE` | `COD_IDADE` 0 ignored, 2 days, 3 months, 4 years, 5 "more than 100 years" | I, quadros A.12-A.15, field `COD_IDADE` (A.15: p. 115) | confirmed as listed. **Unconfirmed:** for code 5, whether `IDADE` holds age minus 100 (the code uses 100 + `IDADE`); code 1 (hours) is not in the table (age left missing) |
+| `CAR_INT_ELETIVO` | `('01',)`: elective; urgent = any other code (ruling of 30/11/2026) | RD dictionary 2015-2018 (I, quadro A.15, p. 114: 1 elective, 2 urgent, 3-6 accidents and injuries); SISAIH01 table (M, item 7.4.1, pp. 26-27; I, quadro C.10, p. 147: 01 elective, 11 elective day-hospital, 03/05/20/21 urgent, 04/41 national compensation chamber, 06-09 and 26-29 external causes) | **Not yet checked against the official IT SIH/SUS document**; it is checked before the volume file is used. Under the rule, codes 11, 04, 41 and blank or ignored codes count as urgent. The run prints the `CAR_INT` codes found in the four-condition admissions; `base` keeps the raw `car_int`, so the rule can be changed and `python code/01_sih.py --so-volume` rebuilds the volume file without reading the DBC files again |
+
+**Deduplication.** Only `IDENT` 1 rows are read (a long stay or continuation has the same `N_AIH` as the AIH that opened it, I pp. 19-20, so keeping `IDENT` 1 leaves one row per admission). An AIH presented in more than one processing competence (for example rejected and sent again) is kept once, from the latest competence (`deduplica`, stable on ties); inside a year over all UFs and months, then across years (`dedup_entre_anos`: the AIH is removed from the earlier year's `base` and `desfechos`; **superseded**: the years are assembled from per-file parts, latest first, and the ids of the later years are removed as int64, entry "final review fixes" below). So `id_aih` is unique over all `base_<ano>` files and equal, one to one, to the ids of `desfechos_<ano>`. The assumption behind using `N_AIH` alone is that it is unique per admission by construction (the sequence of 7 digits is issued per state and year, I p. 22); it is a documented property, not tested on the data: the run prints the duplicates removed within and across years, and a large number would mean the assumption fails. A year is attributed by the processing competence (the file), not by admission: an AIH processed in 2015 may have been admitted in 2014 and one admitted in December 2025 may be processed in 2026, which is not downloaded (**superseded**: January-June 2026 is downloaded and reduced, entry "final review fixes" below). The volume file counts by year of admission (`DT_INTER`), so the first and last months carry that edge.
+
+**Volume files.** `volume_hospital.csv.gz`: `cnes, ano, condicao, n`, from the final `base` files (after the cross-year deduplication): `IDENT` 1, age 18 or more, `CAR_INT` not in `CAR_INT_ELETIVO`, `ano` = year of `DT_INTER`. `volume_hospital_mes.csv.gz`: `cnes, mes, n` (month of `DT_INTER`), all `IDENT` 1 admissions of all diagnoses, de-duplicated by `N_AIH` **within each processing year only** (the monthly count is built while reading, when the other years are not at hand); admissions repeated across years are therefore counted twice here and once in the other files. Counts only; no outcome.
+
+**Sealing.** `base_<ano>` never contains `morte, cobranca, dias_perm, dt_saida, uti_dias, val_tot`; `desfechos_<ano>` has exactly `id_aih` plus those six columns, same rows as `base_<ano>`. No function in `code/01_sih.py` counts, summarizes or prints an outcome column; the report printed by the run has admissions per year and condition, duplicates removed, and the `CAR_INT` codes, nothing else (**superseded**: it also prints the `IDENT`, `COD_IDADE`, `SEXO` and `TPDISEC` codes, the fill rate and the most frequent secondary codes; entry "final review fixes" below). `tests/test_sih.py` checks the column split, the one-to-one ids, and that no `print`, `value_counts`, `describe`, `sum` or `mean` line names an outcome. The outcome files are not opened before the analysis plan is deposited.
+
+## 30/11/2026: hospital classification (`code/02_hospitais.py`)
+
+Written before the code is run on real data; tests use synthetic frames only (including a synthetic DBF without `NAT_JUR`).
+
+**Output.** `data/derived/hospitais_mes.csv.gz` (gzip CSV, as the SIH files, not parquet): `cnes, competencia, tipo, nat_jur, uf, munic, lat, lon, tp_unid, fonte_coord`; all text except `lat`, `lon`. One row per hospital and month, from the ST files (`uf` and `competencia` from the file name `ST{UF}{AA}{MM}`, `munic` = `CODUFMUN`). `nat_jur` is the code used for the type (see below). `fonte_coord` is `cnes_2025`, `cnes_2017` or empty; the municipality-seat fallback is a later task.
+
+**Hospital filter.** `TP_UNID` in {05 hospital geral, 07 hospital especializado, 15 unidade mista}, or the CNES is in `data/derived/sih/volume_hospital_mes.csv.gz` (when it exists). Sources of the codes: the CNES "Tipo de Estabelecimento" table as published in the RNDS value set `BRTipoEstabelecimentoSaude` (`kyriosdata.github.io/rnds-ig/ValueSet-BRTipoEstabelecimentoSaude-1.0.html`: 5 HOSPITAL GERAL, 7 HOSPITAL ESPECIALIZADO, 15 UNIDADE MISTA, 62 HOSPITAL/DIA - ISOLADO), and Portaria SAS/MS 299/2009 (SES-SP copy, `cvs.saude.sp.gov.br/zip/u_pt-sas-299_110909.pdf`) for 07. Not verified against `TAB_CNES.zip` itself, which was not downloaded: do it on the user's computer. 62 (day hospital) is left out of the `TP_UNID` rule (no inpatient beds); it enters only through the SIH list. The run prints how many SIH hospitals have no hospital `TP_UNID` in any ST month and how many of those are absent from ST (the number is not known before the real run).
+
+**Legal-nature codes.** Authority: CONCLA/IBGE, Tabela de Natureza Juridica 2018 (Resolucao CONCLA n. 1 of 19/11/2018; `concla.ibge.gov.br`, explanatory notes `CONCLA-TNJ2018-NotasExplicativas.pdf`). The table writes codes as `NNN-D`; CNES stores four digits without the hyphen (`102-3` is `1023`). Rule by first digit: 1xxx (administracao publica) is `publico`; 2xxx (entidades empresariais) is `lucrativo`, except `2011` (empresa publica, 201-1) and `2038` (sociedade de economia mista, 203-8), which are `publico`; 3xxx (entidades sem fins lucrativos: fundacao privada 3069, associacao privada 3999, organizacao social 3301, organizacao religiosa 3220 and others) is `filantropico`. Groups 4 (pessoas fisicas: 401-4 to 412-0) and 5 (organizacoes internacionais: 501-0, 502-9, 503-7), blank, `0000` and any invalid value are `indefinido`: they are counted and printed, not forced into a type. Group 3 also holds codes that are not hospital owners (cartorio, condominio, partido): they would be `filantropico` if a hospital carried them. Cooperatives (2143, 214-3) are `lucrativo`. `oss` overrides all of these for the months of an OSS contract. The tests fix 1023, 2011, 2038 as `publico`, 2062 `lucrativo`, 3069 `filantropico`.
+
+**Old field `NATUREZA`.** Used only for a month in which `NAT_JUR` is blank, absent from the file or not a code of groups 1-5. Map (`NATUREZA_PARA_NATJUR`): 1-6 (administracao direta da saude, direta de outros orgaos, autarquia, fundacao publica, empresa publica, organizacao social publica) to the placeholder `1000` (public); 7 empresa to `2062`; 8 fundacao privada to `3069`; 9 cooperativa to `2143`; 10 servico social autonomo to `3077`; 11 entidade beneficente sem fins lucrativos to `3999`; 12 economia mista to `2038`; 13 sindicato to `3131`; anything else stays `indefinido`. Sources: codes 7-13 from the CNES form instructions, Ficha 02 item 5.2 (`manaus.am.gov.br`, INSTRUCOES-DE-PREENCHIMENTO.pdf); codes 1-6 from the DATASUS CNES table as I remember it, **not confirmed online: check against `TAB_CNES.zip`**. The ST layout of 06/2015 and 06/2025 has both `NATUREZA` and `NAT_JUR`, so the fallback is expected to apply to few or no months; the run does not count the months where it applies (a later check). Tested in `test_natureza_fallback_map` and `test_le_st_without_nat_jur`.
+
+**Coordinates.** The ST files have no coordinates. They come from `tbEstabelecimento*.csv` (`CO_CNES`, `NU_LATITUDE`, `NU_LONGITUDE`) inside the CNES database ZIPs, read with `zipfile` without extracting the archive, in chunks; separator (`;`, `,`, `|` or tab: the one most frequent in the header) and encoding (UTF-8, else latin-1) are detected from the first MB of the file, and a decimal comma is accepted. Values equal to 0 or outside the box lat -35 to 6, lon -75 to -30 are dropped as missing. Each hospital takes the 06/2025 coordinate if it has one (`cnes_2025`), else the 06/2017 (`cnes_2017`), else none; the same coordinate is used for all months of a hospital (a hospital that moved, or was registered after 06/2025, is not handled). The format of the real file was not seen here (the dump is not downloaded in the cloud); the detection is tested on synthetic files in latin-1, UTF-8 and pipe-separated.
+
+**OSS list.** `data/oss/oss_hospitais.csv` has its header only; `data/oss/README.md` has the method. Official lists (state management contracts; the Ministry's 2026 *Estudo de Publicizacao*) give the hospitals and are checked with `candidatos_oss(st)`, a CNES screen (public `ESFERA_A` 1-3 and nonprofit `NAT_JUR` 3xxx, or `CNPJ_MAN` equal to the CNPJ root of a nonprofit establishment), run on the real ST files later. The Ministry's study (fetched 30/11/2026) covers 14 hospitals for a future OSS (14 smart ICUs and the ITE of HC-FMUSP), lists them by name without CNES and does not name the OSS: no row can be taken from it. The list is shown to the author before it is used. (**Superseded**: the screen runs during the pass that reduces the ST files and its output is `data/derived/oss_candidatos.csv.gz`; entry "final review fixes" below.)
+
+**Corrections after review (30/11/2026).** (1) Output has two more columns: `nat_jur_origem` (`nat_jur` valid code; `natureza` NAT_JUR blank or invalid and the type taken from the mapped NATUREZA; `indefinido`) and `motivo_sem_coord` (empty, `ausente` = no usable value in the dumps, `zero_ou_fora` = present but 0 or outside the box). `nat_jur` is now the text as read and is never replaced; the placeholder `1000` and the other representative codes are used only to classify, never written. The run prints, per dump, rows read, missing coordinates, zero or out-of-range ones and usable ones; hospitals without coordinates by reason; the count of months by `nat_jur_origem` and the NAT_JUR and NATUREZA values where the fallback or `indefinido` applied. No check that a point lies inside the hospital's UF (a later task falls back to the municipality seat). (2) The run stops with an error listing the pairs if (`cnes`, `competencia`) is not unique after filtering. (3) `oss_hospitais.csv` is validated on reading: `cnes` 7 digits, `inicio` AAAAMM (01-12, never blank), `fim` blank or AAAAMM not before `inicio`, `oss_cnpj` and `fonte` not blank; any bad row stops the run, listing line numbers. The run prints the OSS rows, the hospital-months labelled `oss` and the listed CNES not found among the hospitals.
+
+
+## 30/11/2026: municipalities (`code/03_municipios.py`)
+
+Written before the code is run on real data; the real build happens after the author approves the code. Tests (`tests/test_municipios.py`) use small synthetic files with the real column names. Run time: standard library, numpy and pandas; the shapefile's attribute table is a DBF read with `code/dbc.py` (`le_dbf`), the coordinates are attributes, so no geometry library is used.
+
+**Output.** `data/derived/municipios.csv.gz` (gzip CSV): `munic` (6 digits, text), `munic7`, `uf`, `regiao_saude` (text), `lat`, `lon`, `populacao_2015` ... `populacao_2025`, `urbanizacao`, `idhm`, `capital`, and the flags `populacao_2023_interpolada`, `idhm_de_origem`, `idhm_ausente`, `fora_da_base_de_sedes`, `coord_de_origem`, plus `origem_munic7` (the origin municipality used for IDHM or coordinates, else empty). Read it with `dtype=str` for the codes.
+
+**Sources and rules** (files of the `ibge` group, `data/raw/municipios/`).
+- Municipalities and coordinates: seats file (`Localidades_Brasil_shp.zip`, 2022): rows with `SCT_LOCALI` Sede Municipal, Capital Estadual or Capital Federal; `LAT_LOCALI`, `LONG_LOCAL`; `capital` is True for the last two. `munic` is the first six digits of `CD_MUN` (the seventh is the check digit). A duplicate `CD_MUN` among seats stops the run. The number of rows is the number of seats found in the file (not a fixed 5,570) plus the municipalities listed below as outside the seats file; the code checks no duplicate `munic` and that rows = seats + outside.
+- Population: 2015-2021, 2024, 2025 from SIDRA 6579 (variable 9324); 2022 = Census 2022 total (SIDRA 9923, variable 93, class 0 Total); 2023 = (2022 + 2024) / 2 (ruling of the controller), flag `populacao_2023_interpolada` True only where it was computed (2022 and 2024 both present). `...`, `..`, `-`, `X` and empty in SIDRA are read as missing, not zero; any other non-numeric `V` stops the run, as does a missing year of table 6579 or a missing class 0/1 of table 9923 (the error lists what was found). Row flags `coord_ausente` (no lat or lon) and `populacao_incompleta` (some year 2015-2025 empty) mark gaps; a seat or municipality with an unknown state prefix stops the run. The columns are the estimate or count as published; nothing is imputed except 2023.
+- Urbanization: Census 2022 urban population (class 1) over total (class 0), in [0, 1] (the run stops otherwise).
+- IDHM: Ipeadata `ADH_IDHM`, `VALDATA` of 2010, municipal rows (`TERCODIGO` with 7 digits).
+- Health region: `tb_municip` of the 06/2026 territorial base for all years (ruling of the controller), as text exactly as in the table; a municipality absent from the table gets an empty region (counted in the run's report, never guessed).
+- Municipalities that are in an IBGE table (6579, 9923 or ADH_IDHM) but not in the seats file are added with `fora_da_base_de_sedes` True; their coordinates are those of the seat of the municipality they were split from when the origin is in `ORIGENS` (flag `coord_de_origem`), else empty.
+
+**Special cases** (`ORIGENS` in the code: a case is used only when the new municipality has no IDHM, or is outside the seats file, so the table can list more cases than the data need). Sources are the laws as reported by the Portuguese Wikipedia articles of each municipality (consulted 30/11/2026), which cite the state laws; **the texts of the laws were not read, check the numbers before publication**. IBGE codes were read from the IBGE localities API (`servicodados.ibge.gov.br/api/v1/localidades/municipios`, 5,571 municipalities).
+
+| New municipality (IBGE code) | Origin used (code) | Legal source |
+|---|---|---|
+| Balneario Rincao, SC (4220000) | Icara (4207007) | Lei Estadual SC n. 12.668, 03/10/2003; installed 01/01/2013 |
+| Pescaria Brava, SC (4212650) | Laguna (4209409) | Lei Estadual SC n. 12.690, 25/10/2003; installed 01/01/2013 |
+| Pinto Bandeira, RS (4314548) | Bento Goncalves (4302105) | Lei Estadual RS n. 10.749, 16/04/1996; installed 01/01/2013 after STF decision. The origin is Bento Goncalves according to the 2021 press reports on the STF ruling ("volte a ser distrito de Bento Goncalves"); whether part of the territory came from another municipality was not checked |
+| Boa Esperanca do Norte, MT (5101837), installed 01/01/2025, outside the seats file | Nova Ubirata (5106240) | Lei Estadual MT n. 7.264, 29/03/2000; constitutionality recognised by the STF on 06/10/2023. Territory 80% from Nova Ubirata, 20% from Sorriso (5107925): the municipality with the larger share is used, both for the IDHM and for the coordinates. **The coordinates are those of the seat of Nova Ubirata, not of the town itself (about 140 km from Sorriso's seat according to the same source): a hospital located by this fallback is only placed in the right region, not in the right place** |
+
+**Left empty and flagged (`idhm_ausente`)** when they lack an IDHM in the Ipeadata file, because the origin could not be documented to the standard of the rule: Mojui dos Campos, PA (1504752; split from Santarem according to the plebiscites reported, but the creating state law was not found), Paraiso das Aguas, MS (5006275; Lei Estadual MS n. 2.679, 29/09/2003, territory from three municipalities, Agua Clara, Costa Rica and Chapadao do Sul, no share found). The run prints every municipality with IDHM from an origin and every one left empty. Nazaria, PI (2206720, installed 2009) is in the 2010 Census and is expected to have its own IDHM; if it does not, it appears in the same list and needs a documented origin (Teresina) before it is filled.
+
+**Not verified.** (1) The layout of `tb_municip` (zip of 06/2026) could not be read from the cloud (the DATASUS FTP does not resolve here), so `le_regioes` accepts a DBF or a delimited file named `tb_municip` and looks for the code column among `CO_MUNICIP`, `CO_MUNICIPIO`, `CO_MUNIC`, `CO_MUN`, `COD_MUNIC`, `CODMUN`, `CODMUNIC`, `CO_IBGE` and the region column among `CO_REGSAUD`, `CO_REGIAO_SAUDE`, `CO_REGSAUDE`, `CO_REG_SAUDE`, `REGSAUDE`, `COD_REGSAUD` (falling back to `rl_municip_regsaud` if the region is not in `tb_municip`); if none matches it stops and prints the columns found, and the list must then be adjusted. The names are guesses from the DATASUS naming style, tested only on synthetic files. (2) The field formats of the real localities DBF (`LAT_LOCALI`, `LONG_LOCAL` as text with a dot, or as a number) and of the SIDRA and Ipeadata files follow the descriptions of Task 2; a value that is not numeric stops the run. (3) Not run under pandas 2.3.3 (not installable in the cloud); tested here with pandas 3.0.5, and written without features specific to 3.x.
+
+## 30/11/2026: distances and instruments (`code/04_distancias.py`)
+
+Written before the code is run on real data; tested on toy maps (`tests/test_distancias.py`) and on a three-file toy run. Needs scipy (available in the cloud); it runs in the cloud on the derived files staged from the author's computer.
+
+**Output.** `data/derived/distancias.csv.gz` (gzip CSV): one row per residence municipality (every row of `municipios.csv.gz`), year 2015-2025 and condition (`iam, avc, ic, pneumonia`): `munic`, `uf`, `ano`, `condicao`, `d_publico, d_filantropico, d_lucrativo, d_oss, d_qualquer` (km), the instruments `z_filantropico = d_publico - d_filantropico`, `z_lucrativo = d_publico - d_lucrativo`, `z_oss = d_publico - d_oss`, the flags `fora_da_uf_<tipo>` (publico, filantropico, lucrativo, oss, qualquer: True when the nearest capable hospital of that type is in another state) and `sem_coord_municipio`. Residence codes that are invalid have no row.
+
+**Rules.**
+- Capable hospital: at least `minimo` urgent adult admissions of the condition in the year (`volume_hospital.csv.gz`); `minimo` defaults to 12 and is passed on the command line (`--minimo`) so the analysis plan can fix it.
+- Type in a year (for distances only): the type the hospital holds in most of that year's months in `hospitais_mes`; ties go to the type of the latest month. The admission-level type, by month, is a later task. Hospitals with `indefinido` in the year are not candidates; they are counted in the run's report, as are hospitals of the volume file missing from `hospitais_mes`.
+- Location: CNES coordinates (latest month of the year with a value); when missing, the seat of the hospital's municipality from `municipios.csv.gz`, flagged `coord_do_municipio` (the seats of the municipalities with origin coordinates are only regional, see the municipalities entry); a hospital with neither is dropped from the candidates and counted.
+- The search is national, so the nearest hospital of a type may be in another state (`fora_da_uf_<tipo>`). `d_qualquer` is over the four types, not `indefinido`.
+- If a type has no capable hospital in a year and condition, its distance and instrument are NaN, its flag is False, and the run prints a WARNING naming year, condition and type. The instrument cannot be built for that cell; a later task decides what to do.
+- Distances: scipy `cKDTree` on 3D unit vectors; the chord is converted to the great-circle distance, 2 R asin(chord/2), R = 6371.0088 km (mean Earth radius); `haversine_km` uses the same radius (test: Sao Paulo to Rio de Janeiro seats, 357 km +/- 5). Municipalities without coordinates get empty distances (`sem_coord_municipio`).
+- `conta_residencias_invalidas(munic_res, municipios)` counts residence codes without a row by reason (`vazio`, `formato_invalido`, `codigo_zero` for 000000, `fora_de_municipios`) for the sample task.
+
+**Not verified.** (1) Hospital `uf` in `hospitais_mes` is assumed to be the two-letter abbreviation, as in `municipios.csv.gz`; if the two differ in format every `fora_da_uf` flag would be True, so check the first real run. (2) Not run on real data.
+
+## 30/11/2026: estimators (`code/comum.py`, `code/05_estimadores.py`)
+
+Written before any outcome exists in the repository; checked only on simulated outcomes (`tests/test_estimadores.py`) and against linearmodels 7.1. No real data are read.
+
+**Shared code (`code/comum.py`).** `sem_singletons`, `absorve`, `codigos`, `independentes` and `regressao` are copied from Private-management-or-public-schools, `code/comum.py` (same author), unchanged except for the default cluster (`munic_res`); `regressao` (OLS, statsmodels) is used as it was. Added for several endogenous regressors: `efeitos`, `controles_matriz`, `amostra`, `prepara`, `mqo2e`, `wald`, `j_dois_passos`, `peso_cluster`, `f_condicional`. Fixed effects are absorbed by alternating projections (tolerance 1e-9 on the largest group mean), never by dummies.
+
+**Sample rules (both paths).** Rows with a missing value in any variable used (outcome, types, instruments, controls, fixed effects, cluster) are dropped and counted (`sem_dado`); then observations alone in a fixed-effect group, repeatedly (`singletons`). Both counts are columns of the output. Numeric and boolean controls enter as they are; text or categorical controls (sex, condition, age bands) enter as dummies with the first level dropped. After absorption, controls collinear with the types, the fixed effects or earlier controls are dropped; a type that is absorbed or collinear, or an instrument collinear with the controls, stops the estimation with an error naming it. An empty list of fixed effects means a constant only.
+
+**Path 1, `ajuste`.** OLS of the outcome on the type dummies (public is the reference), controls and absorbed fixed effects (`regressao`), clustered by residence municipality. One row per type: `termo, coef, ep, ic_inf, ic_sup, p, n, clusters, sem_dado, singletons`. The defaults (patient controls; municipality and state-year effects) belong to the toy world; the real specification is passed by the analysis script.
+
+**Path 2, `iv`.** 2SLS on the absorbed data, with R = [X W] (the three type dummies, then the controls) and I = [Z W] (the three instruments, then the controls): R^ = I (I'I)^-1 I'R, b = (R^'R)^-1 R^'y, residuals u = y - R b with the original (not fitted) regressors. The projection uses the cross-products of I with unit-length columns rather than a QR of the n-row matrix (much faster with millions of admissions; the columns are already net of the fixed effects and free of collinearity). Defaults: endogenous `tipo_filantropico, tipo_lucrativo, tipo_oss`; instruments `z_filantropico, z_lucrativo, z_oss`; controls `idade, sexo, condicao, d_qualquer, urbanizacao` (the toy's municipal covariate; the real call adds population and IDHM); fixed effects `uf_ano`; cluster `munic_res`. Same output columns as `ajuste`.
+
+**Inference (both paths).** Cluster-robust sandwich V = c (R^'R)^-1 [sum_g (R^_g'u_g)(R^_g'u_g)'] (R^'R)^-1 with the small-sample factor c = G/(G-1) x (N-1)/(N-K), where G is the number of residence municipalities, N the observations and K the regressors not absorbed (types plus controls; the fixed effects are not counted, as in the previous repository; with hundreds of thousands of admissions per state-year the difference is negligible). t statistics, p-values and 95% intervals use a t distribution with G-1 degrees of freedom. This is statsmodels' clustered covariance with `use_t`, so `ajuste` and `iv` follow the same convention (and agree exactly when the types instrument themselves). linearmodels' clustered covariance is the same sandwich without c when `debiased=False`; with `debiased=True` it uses c with the dummies counted in K (checked in its source, `iv/covariance.py`).
+
+**Weak-instrument statistics, `f_sw` and `f_sw_score`.** These are two cluster-robust forms of the Sanderson-Windmeijer conditional F of each endogenous type. The registered rule (F ≥ 10 for both private types) uses the **Wald form**, `f_sw`; the **score form**, `f_sw_score`, is reported as a check.
+
+Sources:
+- Sanderson, E. and Windmeijer, F. (2016), "A weak instrument F-test in linear IV models with multiple endogenous variables", *Journal of Econometrics* 190(2): 212-221. This gives the conditional F, its minimum-distance reading and the divisor k - p + 1 (working paper cemmap CWP31/15).
+- Windmeijer, F. (2024), "Testing underidentification in linear models, with applications to dynamic panel and asset pricing models", *Journal of Econometrics* 240(2): 105104, doi:10.1016/j.jeconom.2021.03.007, sections 2.3-2.4 (read 30/11/2026 in the accepted manuscript on ora.ox.ac.uk). The robust conditional statistics "are simply the two-step Hansen J-statistics" of x_j = X_-j d + e with instruments Z, with the weight from the restricted one-step (2SLS) residuals; that is the score form.
+
+For each type j (p = 3 types, k = 3 instruments, m controls), on data net of the fixed effects:
+1. The type, the other types and the instruments are taken net of the controls (OLS). The statistics of the model with the controls among the regressors and the instruments do not change, because the controls' moments only identify their own coefficients.
+2. First stage: pi_j and Pi_-j are the coefficients of the type and of the other types on the instruments. d1 is the 2SLS coefficient of the type on the others.
+3. **Wald form:**
+   - V = c (Z'Z)^-1 [sum_g Z_g'u_g u_g'Z_g] (Z'Z)^-1 is the cluster-robust variance of pi_j - Pi_-j d. It is built from the **unrestricted** first-stage residuals u = v_j - V_-j d1 (v the residuals of the first stages), with c = G/(G-1) (N-1)/(N-K) and K = k + m, the regressors of the first stage.
+   - F_j = min_d (pi_j - Pi_-j d)' V^-1 (pi_j - Pi_-j d) / (k - p + 1).
+   - Computed as the two-step GMM J of x_j on X_-j with the weight from u, since g(d) = Z'Z (pi_j - Pi_-j d).
+   - With one endogenous regressor it is the cluster-robust first-stage Wald F, the Wald statistic of the excluded instruments over k.
+4. **Score form:** the two-step Hansen J with the weight c sum_g Z_g'e_g e_g'Z_g from the **restricted** 2SLS residuals e = x_j - X_-j d1, with K = p - 1 + m, over k - p + 1. With one endogenous regressor it is the cluster-robust score statistic of the instruments in the first stage, over k.
+
+The divisor k - p + 1 (here 1) follows the non-robust statistic; Windmeijer (2024) uses the robust J itself.
+
+**Why the rule uses the Wald form.** With one endogenous regressor it is the cluster-robust first-stage F, the statistic for which the conventional threshold of 10 is read. The score form is much smaller under clustering when the instruments are strong. The restricted residual still carries the first-stage signal, which is constant within the municipality, so the clustered weight is inflated. On the toy maps the score form is 0.09 to 0.65 times the Wald form, and on the test panel, with one type and two instruments, it is 8.0 against 34. A threshold of 10 on the score form would flag instruments that the first-stage F calls strong.
+
+**The first version's plug-in, and its inflation.** The first version of this entry evaluated the Wald form's quadratic form at d = d1, the 2SLS coefficient, instead of at its minimum. It computed (pi_j - Pi_-j d1)' V^-1 (pi_j - Pi_-j d1): the Wald statistic of the instruments in the OLS of the 2SLS residual on the instruments, whose residual is u.
+- That plug-in is lambda >= 1 times the Wald form, with lambda = 1 only when V is proportional to (Z'Z)^-1 (then the minimum is at the 2SLS coefficient).
+- Measured with the test helper: lambda is 1.05 to 1.12 on the test panel and 1.02 to 1.25 on the 15 distance-choice draws of `test_f_sw_flags_weak_one` (five per map). The review measured 1.03 to 1.22.
+- The plug-in was therefore biased upward, though by much less than the gap between the score and Wald forms.
+
+**An unrelated type.** If one type is unrelated to every instrument, the F of the other types is small too, in either form and at any sample size. In step 2 the coefficient on the unrelated type is fitted to the noise of its first stage and is O_p(sqrt(n)). The residuals that build the weight are then O_p(sqrt(n)), and the weight is O_p(n^2), the same order as g'g. So the statistic is O_p(1) instead of growing with n.
+
+**Validation against linearmodels.** The test panel is a simulated sample of about 3,000 patients, 60 municipalities and 6 state-years. linearmodels gets one dummy per state-year and no constant, sex and condition as dummies, and clustering by municipality.
+- `iv`: coefficients equal to those of `IV2SLS` to 1e-8. Clustered standard errors equal linearmodels' (`debiased=False`, which applies no factor) times sqrt(c), to a relative 1e-6. p-values and intervals come from t with G-1 degrees of freedom.
+- `f_sw` (Wald form) against an independent reference, with three types and three instruments (k - p + 1 = 1) and with two types and three instruments (k - p + 1 = 2, which pins the divisor). The reference takes linearmodels' OLS first-stage coefficients of each type, its 2SLS d1, and its clustered variance (`debiased=False`, times c) of the instruments' coefficients in the OLS of x_j - X_-j d1. It then minimizes (pi_j - Pi_-j d)' V^-1 (pi_j - Pi_-j d) over d with scipy (BFGS), V fixed. `f_sw` equals the minimum / (k - p + 1) to a relative 1e-6 (about 1e-13 in practice).
+- `f_sw` with one type and two instruments equals linearmodels' first-stage diagnostic `f.stat` (the clustered Wald statistic) / c / 2, to 1e-8.
+- `f_sw_score`, with the same two designs, equals the `j_stat` of linearmodels' two-step `IVGMM` / c / (k - p + 1), to 1e-8. `IVGMM` uses a clustered weight from the first-step 2SLS residuals, `debiased=False` and no centering, and computes J at the second step with that weight (checked in its source, `iv/model.py`). With one type, it equals `IVGMM`'s J with no endogenous regressor / c / 2, and it is below the Wald form.
+- Both forms against the first version's plug-in, for every type on the test panel and on a draw of the first map: the Wald form is never above the plug-in, and the score form is below it. With a homoskedastic weight (S = Z'Z, V = (Z'Z)^-1) the three are equal to a relative 1e-8.
+- `iv` with the types as their own instruments equals `ajuste` (statsmodels): coefficients, standard errors, intervals and p-values.
+
+**Toy world (`geografia`, `pacientes`, `simulacao`).** Each map has:
+- 300 municipalities uniform on a 600 km square, five states (vertical strips) and two years;
+- hospitals uniform on the square (40 public, 30 nonprofit, 20 for-profit, 10 OSS), the same in both years;
+- distances to the nearest hospital of each type, and the instruments, by municipality and year;
+- 40,000 patients split across municipality-years by a log-normal size.
+
+The results and the tests use three maps (`MAPAS`, seeds 20261130, 20261131 and 20261132; column `semente_mapa`), and every scenario runs on each of them, so scenarios differ only in what they set. In each replication:
+- age 18-95, sex and condition;
+- a hidden severity (20% of patients) that the estimators never see;
+- the choice of type: a multinomial logit over the nearest hospital of each type, with utility -distance/10 km plus Gumbel noise (patients go to the nearest hospital most of the time), and 1.5 more utility for the public hospital if severe;
+- death drawn from a linear probability: 12% + the type's effect + `gravidade_oculta` points if severe (centered) + age, sex, condition, urbanization and distance-to-any-hospital terms + a state-year shock + a municipality shock.
+
+A probability outside [0, 1] stops the simulation, because clipping would change the true effects. Effects and estimates in `simulacao` are in percentage points; `iv`, `ajuste`, `f_sw` and `f_sw_score` work in the units of the outcome (0/1). A type listed in `ignora_distancia` is assigned with probability 10% whatever the distances, so its instrument is unrelated to it.
+
+**Results** (`results/05_simulacao.csv`, 3,150 rows, one per map, scenario and replication, with both forms of the F as columns `f_sw_<type>` and `f_sw_score_<type>`; medians in points, for the maps 20261130 / 20261131 / 20261132):
+- `efeitos` (nonprofit -2, for-profit +1, OSS 0; hidden severity +10 points; 300 replications per map):
+  - 2SLS nonprofit -2.05 / -2.00 / -1.87; for-profit 0.92 / 1.08 / 0.95; OSS 0.00 / 0.12 / 0.10;
+  - risk adjustment nonprofit -4.16 / -4.22 / -4.31; for-profit -1.18 / -1.31 / -1.24; OSS -2.26 / -2.26 / -2.33.
+
+  Hidden severity sends severe patients to public hospitals, so risk adjustment makes every private type look better than it is, by 2.2 to 2.3 points.
+- `nulo` (all effects 0, same severity; 500 per map): rejection of zero at 5% by the clustered t test:
+  - map 20261130: nonprofit 7.0%, for-profit 4.6%, OSS 3.8%;
+  - map 20261131: 5.8%, 6.6%, 6.8%;
+  - map 20261132: 5.8%, 7.4%, 5.6%;
+  - pooled over the three types: 5.1%, 6.4% and 6.3% by map.
+- `sem_gravidade` (effects as in `efeitos`, no hidden severity; 200 per map): risk adjustment nonprofit -2.04 / -2.00 / -2.12, for-profit 0.87 / 1.01 / 0.99, OSS -0.06 / 0.00 / 0.06, so it is unbiased without the hidden severity.
+- `oss_sem_relacao` (as `efeitos`, with OSS assigned whatever the distances; 50 per map):
+  - the 2SLS medians of the private types stay near the truth (nonprofit -2.12 / -1.99 / -2.16, for-profit 0.95 / 0.91 / 0.83), but their means and spreads explode;
+  - the OSS 2SLS median is 14 to 17 points (not identified);
+  - the median conditional F (Wald form) is 1.0-3.5 (nonprofit), 1.2-1.5 (for-profit) and 0.4-0.5 (OSS);
+  - the OSS F is below 10 in 149 of 150 draws (the exception is 11.2), while the private types' F exceed 90 in some draw on every map (up to 507);
+  - the score form behaves alike: OSS below 10 in 149 of 150 draws, with a maximum of 10.8.
+- Conditional F when every type follows distance (`efeitos`, `nulo`, `sem_gravidade`):
+  - Wald form, medians 396 / 351 / 276 (nonprofit), 55 / 106 / 113 (for-profit) and 37 / 54 / 141 (OSS); the minimum over all replications is 33.2 (OSS, map 20261130);
+  - score form, medians 42 / 58 / 55, 30 / 41 / 50 and 22 / 33 / 34, minimum 20.3.
+
+**Finite-sample shift of 2SLS.** These are the means of the estimates minus the truth, with the Monte Carlo s.e. of each cell (s.d. / sqrt(replications)), over the 9 map-scenario cells with distance-driven choice.
+- Pooled (inverse-variance weights), the shift is -0.010 points (s.e. 0.015) for the nonprofit type, -0.020 (0.023) for the for-profit type and +0.056 (0.024) for OSS.
+- OSS therefore shows a small positive finite-sample shift, about 2.3 Monte Carlo s.e. pooled; cells range from -0.02 to +0.17.
+- Single cells of the private types reach +0.11 (s.e. 0.05) and -0.18 (s.e. 0.06) on map 20261132; these are shifts of about 2-3 s.e. in a cell, not a pooled bias.
+
+All shifts are an order of magnitude below the standard errors of a single replication (0.8 to 1.6 points).
+
+**Tests** (`tests/test_estimadores.py`, about 48 s).
+- `test_iv_recovers_effects` and `test_iv_size` simulate on map 20261130 with the same patient seeds as the first 200 replications of `efeitos` and `nulo` on that map in the results, so they reproduce those rows.
+  - Recovery: 2SLS medians -2.05 and 0.89, within 0.3 points of -2 and +1; risk adjustment -4.27 and -1.13, more than 0.5 points below both.
+  - Size: s.d. of the estimates over their mean standard error 1.06, 1.03 and 1.03; rejection 7.5%, 5.0% and 5.0%, pooled 5.8%. The bands are s.d./s.e. in [0.8, 1.25] per type, rejection pooled in [2.5%, 12%] and per type in [1%, 15%]. They admit the distortion measured below and reject standard errors off by a factor of 1.5 either way: with them, s.d./s.e. is about 0.7 and pooled rejection 0.5%, or 1.55-1.59 and 19.8% (`test_size_check_catches_wrong_se`, and a mutation of `mqo2e` by hand).
+- `test_f_sw_flags_weak_one` checks, with the Wald form on each of the three maps (fresh draws): every F ≥ 10, the registered rule's threshold, when choice follows distance (minimum 35); with OSS unrelated, the OSS F below 10 in at least 9 of 10 draws (all 30 were) and the median of each F below 10.
+- `test_committed_results_agree` checks the same claims on all three maps of the committed results file, with the Wald form, and that both forms are columns (it is skipped if the file is absent).
+- The comparisons above, the missing-value count and the out-of-range stop make up the rest.
+
+**What the plan expected of `test_f_sw_flags_weak_one`.** The plan expected that when one instrument is unrelated to its type, that type's F is below 10 and the others' above 50.
+- The first half holds, as a property of most draws: the OSS F is a random variable that does not grow with n (149 of 150 below 10).
+- The second half cannot hold: by the O_p argument above, the other types' F are O_p(1) too (medians 1.0-3.5, up to about 500 in single draws).
+- Consequence for the plan: under the registered rule (both private types must pass), an irrelevant OSS instrument makes path 1 the main one in most draws, through the private types' F, even though the OSS contrast is only exploratory.
+
+**Size of the clustered t test.** The clustered standard errors of 2SLS understate the spread of the estimates by up to 15% on these maps.
+- Over the 27 map-scenario-type cells with distance-driven choice, s.d./s.e. ranges from 0.99 to 1.15 (mean 1.05) and coverage of the 95% interval from 0.91 to 0.96.
+- In `nulo`, s.d./s.e. is 1.00 to 1.07 and rejection 3.8% to 7.4% (pooled 5.1% to 6.4% by map). On the single map of the first version of this entry, 500 null replications gave 8.4% (nonprofit) and 9.8% (OSS), with s.d./s.e. 1.11 and 1.10.
+- Cause: each type's coefficient is identified by a few municipalities. The 2SLS coefficient is sum r y / sum r x, where r is the type's first-stage fitted value net of the other types' and the controls. The share of each municipality in sum r^2 gives 36 to 77 effective clusters per type out of 300 (map 20261130: nonprofit 44, for-profit 77, OSS 51; 20261131: 58, 64, 36; 20261132: 54, 46, 56; printed by the script). For comparison, patient counts alone give 112 to 127. Hence the identifying variation comes from the municipalities near the hospitals of each type, and the clustered sandwich, dominated by those few, understates the variance (the known small-sample bias of the cluster-robust variance with few effective clusters).
+- The real sample has about 5,500 residence municipalities of very unequal size, with few hospitals of some types in some states. The inference for the main contrasts (for example a restricted wild cluster bootstrap of the 2SLS t, or CR2/CR3 standard errors) is **open for the pre-analysis plan (Task 10)** and is not implemented here.
+
+**Corrections after review (30/11/2026).**
+1. `f_sw` is now the Wald-type robust conditional F, the minimum over d rather than the plug-in at the 2SLS coefficient, and it is used by the rule. The score-type two-step Hansen J is kept as `f_sw_score` (above). An intermediate version of this round had made the score form the rule's statistic; the controller's correction restored the Wald form.
+2. The results use three shared maps, with the map seed recorded, and the test claims are checked on all three.
+3. The weak-instrument test thresholds are tied to the registered F ≥ 10, and the size test checks s.d./s.e. and is shown to fail when the standard errors are off by 1.5.
+4. The results file was regenerated from the corrected code, in a commit of its own.
+5. The partial-identification citation was replaced by the O_p argument above.
+
+**Not verified.** Not run on real data. The column names follow the interfaces of the sample task (Task 8): outcome `y` here and `morte` in Phase 2, `tipo_<type>`, `z_<type>`, `d_qualquer`, `munic_res`, `uf_ano`, `regiao_saude`, patient controls.
+
+## 30/11/2026: analysis sample and first stage (`code/06_amostra.py`, `code/07_primeiro_estagio.py`)
+
+Written before either script runs on real data. Both were run end to end only on synthetic files written under a temporary directory (`--raiz`); tests in `tests/test_amostra.py`. No outcome is read: `06_amostra.py` opens only the `base_<ano>` files of the SIH reduction, never the sealed files beside them; the end-to-end test records every file `pd.read_csv` opens and puts a non-gzip sealed file beside each base file, and a guard checks that neither script's source names the sealed files or an outcome column.
+
+**Inputs and outputs.** `06_amostra.py` reads `data/derived/sih/base_<ano>.csv.gz` (file years 2015-2025, **superseded**: 2015-2026, entry "final review fixes" below; every code as text, in blocks of 400,000 rows), `hospitais_mes.csv.gz` (`cnes, competencia, tipo`), `distancias.csv.gz` and `municipios.csv.gz`, and writes `data/derived/amostra.csv.gz` (one row per admission of the population; `id_aih, cnes, munic_res, uf, regiao_saude, ano, mes_inter, condicao, diag3, idade, faixa_idade, sexo, charlson, charlson_cat (replaced by four columns: entry "pre-admission comorbidities" below), tipo, tipo_filantropico, tipo_lucrativo, tipo_oss, d_publico, d_filantropico, d_lucrativo, d_oss, d_qualquer, z_filantropico, z_lucrativo, z_oss, log_populacao, urbanizacao, idhm, capital, uf_ano, regiao_ano, covid, amostra_iv, motivo_fora_iv`) and `results/07_exclusoes.csv` (`etapa, motivo, n_removidas, n_restantes`). `id_aih` is the key Phase 2 will use to join the sealed outcomes; `mes_inter` (AAAAMM of admission) is kept for the month effects of path 1. `07_primeiro_estagio.py` reads the sample and writes `results/07_primeiro_estagio.csv`. Both take `--raiz`; `06_amostra.py` also takes `--anos` (the base files read).
+
+**Year.** The year of admission (`DT_INTER`), as in `volume_hospital` and the distances. The base files are years of processing, so an admission of 2014 in the 2015 file is dropped (`ano_fora_do_periodo`), and admissions of late 2025 processed in 2026 are missing (2026 is not downloaded; **superseded**: the base file of 2026 is read, entry "final review fixes" below). `covid` marks 2020-2021; the rows are in the file and the main specification leaves them out.
+
+**Population** (`populacao`), filters in this order, each a row of `07_exclusoes.csv` (etapa `populacao`):
+1. The residence code is harmonized before anything else (`harmoniza_munic`): text, stripped; a float-looking `355030.0` becomes `355030`; a 7-digit code becomes its first six digits.
+2. `condicao`: the first three characters of the principal diagnosis (upper case, dot removed) must be one of the four conditions (`01_sih.CODIGO3`); I20 and anything else are out. Re-checked here; the `condicao` column of the base is not used.
+3. `idade_ausente` (age missing), then `menor_de_18`.
+4. `eletiva`: `CAR_INT`, zero-padded to two characters, in `01_sih.CAR_INT_ELETIVO` (`01`); urgent is anything else, blank included (the rule and its open check: SIH reduction entry).
+5. `data_invalida` (`DT_INTER` does not parse as AAAAMMDD), then `ano_fora_do_periodo` (year outside 2015-2025).
+6. `sexo_invalido`. Codes (`SEXO`): `1` male; `3` female; `2` also female (a code of older files); anything else (`0`, `9`, blank) invalid. **Unconfirmed**: not read in a primary or official document in this task (the IT SIH/SUS note is not reachable from the cloud, and the Ipea copy of the RD dictionary was not opened); written from the RD dictionary and the TAB_SIH conversion file as remembered. The run prints the `SEXO` codes found (an identifier, not an outcome), so the map is checked on the first real run.
+
+**Hospital type in the month of admission** (`tipo_no_mes`, etapa `tipo`). CNES and the month of `DT_INTER` are looked up in `hospitais_mes` (`cnes`, `competencia`). If that month is missing, the same CNES's nearest month within 3 months is used, the earlier month on a tie (search order 0, -1, +1, -2, +2, -3, +3); otherwise the admission is dropped as `sem_cadastro`. Type `indefinido` is dropped as `tipo_indefinido`. Both reasons leave the whole population (risk-adjusted and IV). The run prints how many admissions took their type from a neighboring month (not a removal, so not in the exclusions file). A `tipo` outside the five labels, or a non-unique (`cnes`, `competencia`), stops the run.
+
+**IV sample** (etapa `iv`). The rows stay in `amostra.csv.gz` with `amostra_iv` False and the first reason in `motivo_fora_iv`, in this order: invalid residence (`vazio`, `formato_invalido`, `codigo_zero`, `fora_de_municipios`, from `04_distancias.motivo_residencia`, a per-row version of the counting function of the distances task, which now counts it); `sem_distancia` (no row for the municipality, year and condition); `municipio_sem_coord`; `sem_instrumento` (an instrument or `d_qualquer` missing: no capable hospital of a type in that year and condition); `sem_covariavel` (log population of the year, urbanization or IDHM missing). For these rows `n_restantes` counts the IV sample. Admissions with an invalid residence have no state or health region here (`uf`, `uf_ano`, `regiao_ano` empty); path 1 uses residence-municipality and month effects, decided in Phase 2.
+
+**Controls.**
+- Patient: age band (`faixa_idade`: 18-29, 30-39, ..., 80-89, 90+), sex, three-character principal diagnosis (`diag3`), Charlson index of the secondary diagnoses (`charlson`, the score; `charlson_cat`: 0, 1, 2, 3+).
+- IV: `d_qualquer` (km), `log_populacao` (log of the residence municipality's population in the year of admission; missing if the population is missing or not positive), `urbanizacao`, `idhm`. `capital` is stored, not a control.
+- Fixed-effect groups: `uf_ano` (residence state x year, main specification) and `regiao_ano` (health region x year, check).
+
+**Charlson index.** The 17 conditions with the ICD-10 coding of Quan et al. (2005), "Coding algorithms for defining comorbidities in ICD-9-CM and ICD-10 administrative data", *Medical Care* 43(11):1130-1139, Table 1, and the original weights of Charlson et al. (1987), *Journal of Chronic Diseases* 40(5):373-383: 1 for myocardial infarction, heart failure, peripheral vascular disease, cerebrovascular disease, dementia, chronic pulmonary disease, rheumatic disease, peptic ulcer, mild liver disease and diabetes without complications; 2 for diabetes with complications, hemiplegia or paraplegia, renal disease and any malignancy; 3 for moderate or severe liver disease; 6 for metastatic solid tumor and AIDS/HIV. Hierarchy: when the severer form is present the milder counts zero (mild/severe liver disease, diabetes without/with complications, malignancy/metastatic tumor). Computed from `diag_sec` only (the principal diagnosis is the condition itself), each code stripped, upper-cased and without its dot, matched by prefix. (Superseded in part by the entry "pre-admission comorbidities" below: only pre-existing diagnoses in the main index, and the admission's own condition dropped.)
+- Source of the code lists: the R package comorbidity (A. Gasparini, "comorbidity: An R package for computing comorbidity scores", *Journal of Open Source Software* 3(23):648, 2018, doi:10.21105/joss.00648, the citation the package gives), which transcribes Quan et al.'s Table 1 as the map `charlson_icd10_quan`. Read on 30/11/2026 from <https://github.com/ellessenne/comorbidity> (branch master, version 1.1.0.9000): `data-raw/make-mapping.R` (codes), `data-raw/make-weights.R` (weights `charlson`), `R/assign0.R` (hierarchy).
+- Verification: a script compared `CHARLSON` in `code/06_amostra.py` with the map and weights parsed from those files. All 17 conditions, their 289 codes in the same order, and their weights are identical. No code is unverified. The paper's own Table 1 was not opened (paywalled), so the transcription rests on the package. `test_charlson_hierarchy_and_table` pins the number of codes and the weight of each condition, and `test_charlson_spot_codes` checks 29 cases.
+
+**First stage** (`07_primeiro_estagio.py`). For each specification and sample: OLS of each endogenous type dummy (`tipo_filantropico`, `tipo_lucrativo`, `tipo_oss`; public is the reference) on the three instruments (`z_<type>`), the IV controls and the fixed effects, clustered by `munic_res`. Inference as `05_estimadores`: the sandwich times G/(G-1) (N-1)/(N-K), with K the instruments and controls; t with G-1 degrees of freedom (`comum.mqo2e`, `05_estimadores._tabela`). Then the conditional F of each type in the Wald form (`f_sw`, the rule's statistic) and the score form (`f_sw_score`, a check).
+- Specifications: `principal` (state x year, 2015-2019 and 2022-2025), `regiao_saude_ano` (health region x year, same years; check) and `com_covid` (state x year, 2015-2025; check).
+- Samples: `conjunta` (the four conditions pooled, the sample of the registered rule), `iam`, `avc`, `ic`, `pneumonia`.
+- The patient controls are absorbed as four more fixed-effect dimensions (`[['uf_ano'], ['faixa_idade'], ['sexo'], ['diag3'], ['charlson_cat']]`), not entered as dummies. By Frisch-Waugh-Lovell the coefficients are the same, and so are the standard errors and F statistics up to the small-sample factor, because absorbed groups are not counted in K and dummies are. `test_absorbed_equals_dummies` checks to 1e-8: coefficients; standard error divided by the square root of the factor; F times the factor (F is a quadratic form in the inverse of a weight that contains the factor).
+- Fixed-effect and cluster columns go to `comum` as integer codes (`inteiros`), because grouping on a categorical column depends on pandas' `observed` default, which differs between pandas 2 and 3.
+- Validation (`test_first_stage_matches_linearmodels`, panel of about 3,000 patients from the toy world of the estimators entry plus the sample's controls), against linearmodels 7.1 (OLS with every fixed effect as a dummy, clustered by municipality, `debiased=False`):
+  - coefficients equal to 1e-8;
+  - standard errors equal linearmodels' times the square root of the factor, to 1e-6;
+  - p-values from t with G-1 degrees of freedom;
+  - the F rows equal `05_estimadores.f_sw` and `f_sw_score` on the same specification.
+- No threshold is applied here; the rule's threshold is fixed in the plan (Task 10).
+
+**Layout of `07_primeiro_estagio.csv`** (long, one row per estimate): `especificacao, amostra, endogena, termo, valor, ep, p, n, clusters, sem_dado, singletons, nota`.
+- `termo` `z_filantropico`, `z_lucrativo` or `z_oss`: `valor` is that instrument's first-stage coefficient for `endogena`, with `ep` and `p`.
+- `termo` `f_sw` or `f_sw_score`: `valor` is the statistic; `ep` and `p` are empty.
+- `n`, `clusters`, `sem_dado`, `singletons` are the same on every row of a specification and sample.
+- `nota` is empty, or the error message when a specification could not be estimated on a sample. That gives one row without estimates; the run also prints a WARNING.
+- 3 specifications x 5 samples x 3 types x 5 rows = 225 rows.
+
+**The IV sample of Phase 2.** The weak-instrument rule is applied to the first stage before the outcomes are unsealed. The 2SLS estimate of Phase 2 must therefore use this sample: the rows with `amostra_iv` True in the specification's years, less rows with a missing value (`sem_dado`) and singletons. If it differs, the difference must be reported. The end-to-end test checks that `n + sem_dado + singletons` equals the IV rows of the specification's years and sample.
+
+**Memory and time** (synthetic national-size files built with the test generator: 5,570 municipalities in 27 states, 5,900 hospitals, `hospitais_mes` of 755,898 rows and `distancias` of 245,036 rows for 2015-2025; peak resident memory from `getrusage`, printed by both scripts).
+- `06_amostra.py`, one synthetic year of 1.2 million rows: 722 MB, 40 s (Python 3.13, pandas 3.0.5); 758 MB, 54 s (Python 3.10, pandas 2.3.3). Two years (2.4 million rows): 764 MB, 89 s. The base is read in blocks and the sample written block by block, so the peak does not grow with the number of rows: about 0.8 GB and 8-10 minutes for 11 real years.
+- `07_primeiro_estagio.py`, all 15 estimations, as first committed (superseded by the memory fix below):
+  - IV sample of 1,891,659 rows: 1,394 MB and 65 s (pandas 3.0.5), 1,741 MB (pandas 2.3.3);
+  - IV sample of 942,205 rows: 744 MB (pandas 3.0.5), 927 MB (pandas 2.3.3).
+  - Slope 684 MB per million rows (pandas 3.0.5) and 858 MB (pandas 2.3.3).
+  - **Extrapolation to 10 million rows** (`com_covid`, pooled, the largest sample): about 6.9 GB (pandas 3.0.5) and 8.7 GB (pandas 2.3.3). The `principal` pooled sample (about 8 million rows if 2020-2021 hold 2/11 of the admissions) needs about 5.7 GB. The cloud machine has 7 GB, so this is a concern for the real run.
+  - The peak occurs in the largest sample's first-stage OLS (`comum.mqo2e` makes about five copies of the n x 7 matrix of instruments and controls), then in `comum.prepara`/`absorve`.
+  - Measured remedies (one pooled estimation, 1.89 million rows, peak 1,324 MB):
+    - (A) first-stage coefficients by Frisch-Waugh-Lovell on the type and the instruments net of the controls, as `comum.f_condicional` already does, keeping the factor of the full regression: 1,131 MB;
+    - (B) `comum.absorve` without its defensive copy: no gain alone; 1,071 MB together with A.
+    - Scaled to 10 million rows, A and B save about 1.0 and 1.3 GB, which is not enough alone.
+  - Proposed remedy at that point: run `07_primeiro_estagio.py` on a machine with at least 12 GB of RAM, or add swap, and adopt A. The controller ruled instead that the script be made memory-lean, because no more memory is available (the author's computer has 3 GB): see the memory fix below.
+- Time: the alternating projections converged quickly on the synthetic data, whose groups are nearly independent. On real data, with age, diagnosis and state correlated, convergence may take more iterations: time, not memory.
+
+**Memory fix (30/11/2026).** Target set by the controller: extrapolated peak of at most 4 GB at 10 million rows, measured as before, on pandas 3.0 and on pandas 2.3 with Python 3.10.
+
+Changes in `code/07_primeiro_estagio.py`:
+- Each specification is read on its own, only the columns it uses. The file is read in blocks; each column is allocated once for the rows counted beforehand (`conta`, one pass over two columns) and filled block by block. Group columns become integer codes through a value-to-code map shared by the blocks; `condicao` becomes a categorical.
+- One `comum.prepara` per specification and sample. The pooled sample is estimated last, and its frame is released once the matrices are built.
+- `estimativas` takes the type and the instruments net of the controls once (`comum._sem`) and reuses them:
+  - the first-stage coefficients are the OLS of the partialled type on the partialled instruments (Frisch-Waugh-Lovell);
+  - their clustered sandwich is the full regression's block of the instruments, with the small-sample factor set to the full regression's K;
+  - both F come from `comum.f_condicional` on the same data, with the weight's factor set to its K.
+
+  The absorbed matrix is freed as soon as these exist.
+- On Linux, `devolve_memoria` sets glibc's mmap threshold to 1 MB at start (`mallopt`).
+  - glibc otherwise raises the threshold, up to 32 MB, as large arrays are freed, and keeps freed blocks below it in its heap. Resident memory then carries that garbage on top of the arrays in use: 926-1,021 MB instead of 786-788 MB on the 1.89 million-row sample, pandas 3, varying between identical runs.
+  - It does nothing elsewhere and changes no result.
+
+Changes in `code/comum.py`, all with the same arithmetic:
+- `prepara` does not copy the frame: complete rows are found column by column, and singletons are dropped by a mask on the group codes. The final set does not depend on the order of removal, so these are the same rows as `sem_singletons`.
+- `prepara` builds the matrix [y X controls Z] once, in Fortran order, absorbs it in place, and returns y, X, W, Z as views of it.
+- `absorve` takes `copia=False` for that, and absorbs column by column with group sums by `np.bincount`: the same sums in the same row order as the sparse product it replaces.
+- `independentes` keeps its test in `_livres`, which takes the column norms from R (equal to A's, Q being orthogonal).
+- `_sem` overwrites the fresh array its callers pass, one column at a time.
+
+Pinned in `tests/test_estimadores.py` against the previous `prepara` and `absorve`, copied verbatim (to 1e-10):
+- `test_prepara_lean_equals_previous`: sample, names, counts, cluster codes and matrices, and `iv`, `f_sw`, `f_sw_score`, on the test panel and on a variant with missing values, a singleton, a collinear control and three fixed-effect dimensions; with municipality effects the instruments are absorbed and both versions raise the same error.
+- `test_absorve_column_by_column_equals_previous`: with and without weights, and `ajuste` (path 1).
+
+On the test panel the matrices of `prepara` are bitwise equal, and so is `absorve` without weights. With weights `absorve` differs by about 1e-15, where the sparse product may fuse a multiply and an add. The end-to-end test also checks that reading in blocks of 500 rows gives the same rows, values and groups as reading the whole file.
+
+Results on the synthetic 1.89 million-row sample: every coefficient, standard error and count is identical to the 10 significant digits written; one p-value differs by 5e-10 (relative).
+
+Peak resident memory, all 15 estimations, three runs each (Python 3.13.18 with pandas 3.0.5; Python 3.10.20 with pandas 2.3.3):
+
+| IV sample rows | before, pandas 3.0.5 | before, pandas 2.3.3 | after, pandas 3.0.5 | after, pandas 2.3.3 |
+|---|---|---|---|---|
+| 942,205 | 744 MB | 927 MB | 525, 525, 527 MB (34-35 s) | 475, 475, 476 MB (39-42 s) |
+| 1,891,659 | 1,376-1,404 MB | 1,714-1,741 MB | 786, 788, 788 MB (67-72 s) | 743, 743, 744 MB (80-82 s) |
+| slope | 684 MB per million | 858 MB per million | 277 MB per million | 283 MB per million |
+| **10 million (extrapolated)** | 6.9 GB | 8.7 GB | **3.0 GB** | **3.0 GB** |
+
+The `principal` pooled sample (about 8 million rows) needs about 2.5 GB. Time at 10 million synthetic rows is about 6-7 minutes (the mapping of each large array costs about 15%).
+
+**Compatibility.** The new tests pass on Python 3.13.18 with pandas 3.0.5 and on Python 3.10.20 with pandas 2.3.3 and numpy 2.2.6 (a virtual environment in the cloud), under `-W error` on both. The full suite also passes under 3.10.
+
+**Not verified.** (1) The `SEXO` codes (above). (2) Not run on real data; the F values of the synthetic run mean nothing about the real instruments. (3) The number of admissions whose type comes from a neighboring month, and the size of each exclusion, are known only after the real run.
+
+## 30/11/2026: pre-admission comorbidities (`code/01_sih.py`, `code/06_amostra.py`, `code/07_primeiro_estagio.py`)
+
+Correction after review of the sample task, written before any real run.
+
+**Rule.** The design says nothing that happens after admission is a control. The first version of the sample computed the Charlson index from every secondary diagnosis. The RD files mark each secondary diagnosis as present on admission or acquired during the stay (`TPDISEC1-9`, paired with `DIAGSEC1-9`). An acquired diagnosis is typically an in-hospital complication: renal failure (+2), severe liver disease (+3), an in-hospital stroke or infarction (+1). Such diagnoses are mediators of hospital quality. Hospitals of different types may also code secondary diagnoses with different completeness, so an index that includes them is partly an outcome of hospital type, a bad control. The main index therefore counts only diagnoses typed pre-existing.
+
+**Type of each secondary diagnosis** (`code/01_sih.py`).
+- The base file has a new column `diag_sec_tipo`: the `TPDISEC` code of each secondary diagnosis, as read, joined by `;` in the same positions as `diag_sec`.
+- `DIAG_SECUN` (the single field used up to 2014) has no type, and a file whose layout lacks `TPDISEC` gives none: the type is `''`, unknown, and the run does not stop.
+- A (code, type) pair that repeats is kept once, at its first position; the same code with another type is kept again, so nothing is lost in the deduplication.
+- The type describes the coding of the admission, not an outcome: it stays in the base file, never in the sealed file.
+- The codes are kept as read. Their meaning is given by `TPDISEC_PREEXISTENTE` (`1`) and `TPDISEC_ADQUIRIDO` (`2`).
+- **UNCONFIRMED**: not read in an official or primary document in this task. The IT SIH/SUS note is not reachable from the cloud, and the Ipea copy of the RD dictionary (Cerqueira et al. 2019, quadro A.14, p. 112) lists the fields but was not read for their codes. The codes are written from the SISAIH01 layout as remembered.
+- The reduction prints the `TPDISEC` codes of the secondary diagnoses for each year, and the sample prints their share by year of admission (the fill rate). Both are codes, not outcomes. **Check the codes against IT_SIHSUS_1603.pdf at the first real run**; a different meaning is a change of the two constants, without reducing the files again.
+
+**Two indices** (`code/06_amostra.py`), each with its category 0, 1, 2, 3+.
+- `charlson_pre`, `charlson_pre_cat`: only the secondary diagnoses typed pre-existing. Unknown types (blank, `0`, `9`, `DIAG_SECUN`) do not count.
+- `charlson_todos`, `charlson_todos_cat`: every secondary diagnosis (the first version's index, but for the next point).
+- Both drop the Charlson component of the admission's own condition (`CHARLSON_CONDICAO`): myocardial infarction for `iam`, congestive heart failure for `ic`, cerebrovascular disease for `avc`, none for `pneumonia`. A secondary code of the index condition (I21 in an AMI admission, I50 in heart failure, I6x in stroke) reflects coding practice, not comorbidity.
+- They replace `charlson` and `charlson_cat` in `amostra.csv.gz`.
+
+**First stage** (`code/07_primeiro_estagio.py`).
+- The main specification, and the `regiao_saude_ano` and `com_covid` checks, absorb `charlson_pre_cat` with the other patient groups.
+- A new check, `sem_charlson`, is the main sample without the Charlson category.
+- `07_primeiro_estagio.csv` then has 4 specifications x 5 samples x 3 types x 5 rows = 300 rows.
+
+**Open for the plan (Task 10).** Which index enters the outcome equations (path 1 and the IV controls) is registered in the plan: `charlson_pre` (the rule above, the default here), `charlson_todos`, or none. The choice depends on the fill rate of `TPDISEC` in the real data, which the run prints by year.
+
+**Tests.**
+- `tests/test_sih.py`: the pairing through deduplication (repeated pairs, the same code with two types, `DIAG_SECUN` without type, a type without a code); a layout without `TPDISEC` gives unknown types and no crash; the end-to-end DBF fixture carries `TPDISEC1`.
+- `tests/test_amostra.py`:
+  - an acquired N19 does not count in `charlson_pre` and counts in `charlson_todos`, and unknown types do not count;
+  - a secondary I21 scores 0 in an AMI admission and 1 in a pneumonia admission, and likewise I50 in heart failure and I63 in stroke;
+  - the four new columns and `charlson_pre <= charlson_todos` in the end-to-end run;
+  - the `sem_charlson` specification is present.
+
+## 30/11/2026: power and resource inputs (`code/08_poder.py`, `code/09_recursos.py`)
+
+Written before either script runs on real data. Both were run only on synthetic files under a temporary `--raiz`; tests in `tests/test_poder.py` and `tests/test_recursos.py`. No outcome is read: `08_poder.py` opens only `amostra.csv.gz` (its end-to-end test records every file `pd.read_csv` opens), `09_recursos.py` only the CNES PF and LT files, and a guard checks that neither script names the sealed files or an outcome column.
+
+### Power (`08_poder.py`)
+
+**Deviation from the plan.** The plan computed the minimum detectable effect (MDE) by running `05_estimadores.simulacao` with the real sample sizes and first stage. The controller ruled (30/11/2026) that it comes instead from the exact variance of the linear estimators on the real design. The toy world of `simulacao` is not the real design, while the exact variance uses the real types, instruments, controls, fixed effects and residence municipalities of every admission, and is fast on 10 million rows.
+
+**Variance.** Both estimators are linear in the outcome, b = A y, with A fixed by the design.
+- X^ (n x 3) is the matrix of regressors of the estimator, net of the fixed effects and the controls:
+  - for 2SLS, the fitted values of the three type dummies on the three instruments, both net of the controls: X^ = Z~ (Z~'Z~)^-1 Z~'X~;
+  - for OLS, the type dummies themselves.
+- Then A = (X^'X^)^-1 X^' (Frisch-Waugh-Lovell). `test_coefficients_are_a_times_y` checks that A y equals the type coefficients of `comum.mqo2e`, `05_estimadores.iv` and `05_estimadores.ajuste` (statsmodels) to 1e-10, and that A applied to the outcome before absorption gives the same (X^ is orthogonal to the fixed effects).
+- Outcome with no effect: Bernoulli with mean p0, variance s2 = p0 (1 - p0), and correlation rho between any two admissions of the same residence municipality (admissions of different municipalities independent): Var(y) = s2 [(1 - rho) I + rho sum_g 1_g 1_g'].
+- Hence Var(b) = s2 [(1 - rho) A A' + rho sum_g a_g a_g'] = s2 [(1 - rho) V0 + rho V1], where:
+  - a_g = A 1_g = V0 s_g, and s_g is the sum of the rows of X^ over municipality g;
+  - V0 = A A' = (X^'X^)^-1;
+  - V1 = V0 (sum_g s_g s_g') V0.
+
+  No n x n object is formed: X^ and its municipality sums (`np.bincount`) are enough.
+- MDE of contrast j for a two-sided test at level alpha with power 80%: MDE_j = (t_{1-alpha/2, G-1} + t_{0.80, G-1}) sd(b_j), with the t distribution of the clustered t test (G - 1 degrees of freedom, G residence municipalities).
+
+**Grid and specifications.**
+- p0 in {8, 12, 16, 20}% (the brief's base rates); rho in {0, 0.01}; alpha in {0.05, 0.025}. 0.025 is the first step of Holm's procedure with the two primary contrasts.
+- Contrasts, each against public hospitals: `filantropico` and `lucrativo` (primary), `oss` (exploratory).
+- Samples: `conjunta` (the four conditions pooled) and each condition.
+- Path 2 (`iv`): 2SLS in the main specification of `07_primeiro_estagio.py` (`principal`): state x year effects; age band, sex, three-character diagnosis and `charlson_pre_cat` absorbed; controls `d_qualquer`, `log_populacao`, `urbanizacao`, `idhm`; instruments `z_<type>`. Its sample is 07's IV sample of 2015-2019 and 2022-2025 (read with 07's reader, `07_primeiro_estagio.le`), less missing values and singletons. The end-to-end test checks that `n`, `clusters`, `sem_dado` and `singletons` equal 07's main first stage in every sample.
+- Path 1 (`ajuste`): OLS of the type dummies on residence-municipality and month-of-admission (`mes_inter`) effects and the patient groups `faixa_idade`, `sexo`, `diag3`, `charlson_pre_cat`, with no IV control. Its sample is the whole population of the same years (IV sample or not), read by `le_populacao`, a copy of 07's reader without the IV filter. A blank residence is missing (`sem_dado`); an invalid but non-blank code (`999999`, `12345`, `000000`) is its own municipality group, as `comum.prepara` treats any value. Whether Phase 2 keeps those rows in path 1 is open for the plan (Task 10); it barely moves the MDE.
+
+**Output** (`results/08_poder.csv`, one row per path, sample, contrast, base rate, rho and alpha; 2 x 5 x 3 x 4 x 2 x 2 = 480 rows): `caminho, amostra, contraste, primario, taxa_base` (%), `rho, alfa, dp, mde` (both in percentage points), `n, clusters, sem_dado, singletons, nota`. `nota` is empty, or the error when a path could not be computed on a sample (one row, no estimate, and a WARNING).
+
+**Assumptions** (to be stated with the results).
+1. The variance is the null's. Under the alternative it differs slightly: an effect changes the Bernoulli variance of the admissions of the type, from p0 (1 - p0) to (p0 + delta)(1 - p0 - delta).
+2. rho is an assumption, not an estimate: no outcome is read to estimate it. The model is a single correlation within the residence municipality. With residence-municipality fixed effects (path 1) exactly that component is absorbed, so V1 = 0 (about 1e-22 in the tests) and rho only scales the variance by 1 - rho. A correlation within municipality and year, or within hospital, would not be absorbed and is not modeled.
+3. The MDE is that of the t test with the true variance. The clustered t test uses an estimated variance, and that estimate is biased downward with few effective clusters (05 entry, "Size of the clustered t test"). In the simulations below, at the MDE the clustered test rejects in 79.7-82.8% with about 960 municipalities, and in 81-84% with about 200, where the sandwich understates the spread by 3-10%. That excess power has a matching cost: the clustered test over-rejects under the null (05 entry).
+
+**Validation** (`tests/test_poder.py`, about 37 s).
+- `test_mde_falls_with_n` (the brief's test): with twice the patients (the same toy map) the MDE is smaller in every row of both paths. With every patient duplicated in the same municipalities the MDE falls by exactly 1/sqrt(2) when rho = 0. When rho > 0 it falls by less on path 2 (the cluster part does not shrink) and by exactly 1/sqrt(2) on path 1 (absorbed).
+- `test_mde_formula_and_layout`: every row against the formula, to 1e-12.
+- `test_variance_matches_monte_carlo`: 2,000 simulated outcomes with no effect, p0 = 0.12, rho in {0, 0.05}, on a toy design of 4,000 patients in 100 municipalities, for three estimators: path 2; OLS of the types with state x year and patient effects (the cluster part not absorbed); path 1.
+  - The correlation is drawn as a municipality random effect: the municipality's probability is Beta(p0 (1/rho - 1), (1 - p0)(1/rho - 1)), with mean p0 and variance rho p0 (1 - p0).
+  - The coefficients come from `comum.mqo2e` on each absorbed outcome.
+  - Tolerance: 4 Monte Carlo standard errors of the simulated s.d., sqrt((kurtosis - 1) / (4 x 2000)) relative, about 1.6% (so the band is about +/- 6.3%).
+  - Simulated / analytic s.d. ranged from 0.968 to 1.031 (largest |z| 1.92).
+  - A run of 20,000 draws per seed (vectorized, three seeds) gave 0.987-1.013.
+  - Halving V1 makes the test fail (ratio 1.27-1.30 at rho = 0.05).
+- `test_rejection_at_mde_near_80_percent`: true effects equal to the MDE of both primary contrasts (alpha 0.05, p0 = 0.5, where the Bernoulli variance changes least under the alternative), 2,000 outcomes, 12,000 patients in 964 municipalities, rho in {0, 0.01}.
+  - Tolerance: 4 x sqrt(0.8 x 0.2 / 2000) = 0.036.
+  - Clustered t rejection: 0.8065, 0.8055 (rho = 0) and 0.8095, 0.828 (rho = 0.01).
+  - The t test with the analytic s.d.: 0.8055, 0.7965, 0.801, 0.8155.
+  - Seeds 11-13 in scratch gave 0.79-0.82.
+  - With about 200 municipalities (two seeds) the clustered rates were 0.813-0.843. Their mean, 0.824, is 2.7 Monte Carlo s.e. above 0.80, and one of the eight falls outside the band. A test there would fail by chance too often, which is why it uses about 960 municipalities.
+  - Shrinking the MDE by 10% makes the test fail (0.71).
+- `test_coefficients_are_a_times_y` (above); `test_end_to_end_on_synthetic_files`: 06, 07 and 08 on the synthetic files of `tests/test_amostra.py`. It checks that only `amostra.csv.gz` is read, the 480 rows, 07's counts on path 2, the population count on path 1, and that the block reader matches a plain read.
+
+**Memory and time** (synthetic national-size files of the sample entry above: one year, 942,480 IV rows and 957,325 in the population; two years, 1,891,382 and 1,921,194; peak resident memory from `getrusage`, three runs each, all equal within 4 MB).
+
+| | pandas 3.0.5 (Python 3.13) | pandas 2.3.3 (Python 3.10) |
+|---|---|---|
+| one year | 517 MB, 21 s | 475 MB, 24 s |
+| two years | 781 MB, 39 s | 742 MB, 46-50 s |
+| path 2 alone, slope | 274 MB per million IV rows | 281 MB per million |
+| path 1 alone, slope | 123 MB per million population rows | 130 MB per million |
+| **10 million rows (extrapolated)** | **3.0 GB** (path 2); 1.5 GB (path 1) | **3.0 GB** (path 2); 1.5 GB (path 1) |
+
+- The peak is in path 2 and matches 07's (the same reader and `comum.prepara`). The `principal` IV sample, about 8 million rows, needs about 2.5 GB.
+- Path 1 holds three columns in the absorbed matrix and stays below path 2 even if the population is 20% larger.
+- Time at 10 million synthetic rows: about 4 minutes. Real data may need more alternating-projection iterations, especially path 1, with municipality, month and patient effects.
+
+### Resources (`09_recursos.py`)
+
+**Where it runs.** On the author's computer, where the raw CNES files are (3 GB of memory, 2 CPUs, Python 3.10, pandas 2.3, no pyarrow). Each call has a time limit.
+- `--segundos` (default 150; **superseded**: 90, entry "final review fixes" below) is the budget. A part (state, year) is not started when the time used plus the longest part so far reaches it. A part cannot be split, so one part must fit within a call's time limit: the largest synthetic part took about 10 s here, without the decompression.
+- Each part is written to `data/derived/recursos_partes/recursos_{UF}_{ano}.csv.gz` (temporary name, then renamed). The next call skips the parts written.
+- When all 297 parts exist, they are joined into `data/derived/recursos.csv.gz` (gzip CSV, not the brief's parquet: standing ruling).
+- Exit status: 2 while parts are left; 0 once the file is written.
+- A missing PF or LT file stops the join (FileNotFoundError) unless `--permitir-faltas`.
+- The decompressed DBF goes to a temporary directory outside the repository and is removed after reading.
+- Inputs are the June files of 2015-2025, 27 states (`00_download.arquivos('cnes_pf')`, `arquivos('cnes_lt')`), under `--raiz`. As in `01_sih.py` and `02_hospitais.py`, the `DADOS` variable of the download script is not read.
+
+**Output columns.** `cnes, ano, uf, leitos_exist, leitos_sus, fatia_sus, horas_hosp_medico, horas_hosp_enfermeiro, horas_hosp_tecnico, horas_amb_medico, horas_amb_enfermeiro, horas_amb_tecnico, horas_outr_medico, horas_outr_enfermeiro, horas_outr_tecnico`. One row per hospital and year; `uf` and `ano` come from the file name. A (`cnes`, `ano`) pair found in two states' files stops the join.
+
+**Rules.**
+- Universe: the CNES with `leitos_exist` > 0 in the LT file of that June.
+- Beds (LT): `leitos_exist` is the sum of `QT_EXIST` and `leitos_sus` the sum of `QT_SUS` over the CNES's rows (one per bed type). `fatia_sus` = `leitos_sus` / `leitos_exist` (NaN without beds, which does not occur in the universe). A share above 1 (more SUS beds than existing ones) is kept as read.
+- Hours (PF): each row is one bond. The hours of a category in a hospital are the sum over its rows, so two bonds of one physician in one hospital add up. Categories by the first four characters of the CBO (`familia`):
+  - physicians 2251, 2252, 2253 (`medico`);
+  - nurses 2235 (`enfermeiro`);
+  - nursing technicians and assistants 3222 (`tecnico`);
+  - any other CBO is not counted.
+
+  A hospital with no PF row of a category has 0 hours. CNES codes are padded to seven characters.
+- Measures: `HORAHOSP` (`hosp`, the main measure), `HORA_AMB` (`amb`), `HORAOUTR` (`outr`).
+- **Unit:** hours per week, whole numbers, per bond (the weekly workload, *carga horaria semanal*, CHS).
+  - Sources: the CNES form instructions, Ficha 25 (`saude.campinas.sp.gov.br/saude/cnes/fichas/cnes_integral/CNES_preench_ficha_25.pdf`): "Carga Horaria Semanal - CHS, do tipo Ambulatorial, Hospitalar e/ou Outros", "numero inteiro de horas".
+  - The indicator card *Carga horaria media de profissionais de saude* (CIGETS/FACE/UFG and SGTES/MS, Feb. 2025, `files.cercomp.ufg.br/weby/up/1294/o/F1_-_Carga_horaria_media_de_profissionais_de_saude.pdf`) sums `HORA_AMB`, `HORAHOSP` and `HORAOUTR` of CNES-PF as weekly hours.
+  - The DATASUS layout `IT_CNES_1706.pdf` was not read (the FTP is not reachable from the cloud). **Check the unit there.**
+- Values: a blank count or hour is 0. A value that is not a number counts as 0 and is printed per part. Rows with a blank `CNES` are left out.
+- `COMPETEN`, when present, must be the file's `AAAA06`: another non-blank value stops the run naming the file. Blanks are ignored.
+- **CBO families.**
+  - 3222 is "Tecnicos e auxiliares de enfermagem" in the CBO (MTE, 3rd edition, 2010, read in the COFEN copy).
+  - 2251-2253 (physicians) replaced family 2231 in SCNES by an automatic code conversion (Nota Tecnica CGSI/DRAC/SAS/MS 54/2011, 15/08/2011, SCNES version 2.5.30: for example 223115 -> 225125, medico clinico). The run prints, per part, the bonds still coded 2231 (not counted; expected 0 from 2015).
+  - The title of 2235 ("Enfermeiros e afins") was not checked in this task.
+
+**Personal identifiers.** `CPF_PROF`, `CPFUNICO`, `CNS_PROF`, `NOMEPROF` and `REGISTRO` are never requested from the reader. Only `CNES`, `CBO`, `HORAHOSP`, `HORA_AMB`, `HORAOUTR` and, for the check, `COMPETEN` are requested. The bytes of every field are in the record array that `dbc.le_dbf` reads (a fixed-width file), but only the requested fields are decoded. The end-to-end test spies on the reader: no identifier is requested, the reader is never asked for every field, and the identifiers' synthetic values are absent from the output.
+
+**Memory** (synthetic PF DBF of 1.5 million records with the 40-field layout; record of 240 bytes, 360 MB; the field widths are assumed, since the layout above records names only, and the reader takes them from the header).
+- `dbc.le_dbf` of the six fields at once: 1,235 MB on pandas 2.3.3 (Python 3.10), 899 MB on pandas 3.0.5.
+  - The bulk is the six columns of Python strings (about 150 MB each on pandas 2.3), not the record array.
+  - With `np.memmap` instead of `np.fromfile` the peak was the same (1,235 and 905 MB): the mapped pages count while they are read. **So `le_dbf` is unchanged.**
+- `09_recursos.py` instead calls `le_dbf` for one field at a time and stores it compactly (categoricals, floats) before the next.
+- A whole part (that PF file and an LT file of 28,000 rows), measured with the decompression replaced by a copy:
+
+  | | pandas 2.3.3 (Python 3.10) | pandas 3.0.5 (Python 3.13) |
+  |---|---|---|
+  | one part | 624-640 MB, 10 s | 694-696 MB, 10-11 s |
+  | four such parts in one call | 721 MB | 779-787 MB |
+
+  Below the 1.5 GB target.
+- The decompression (`blast`, a child process) holds the compressed file in memory, tens of MB; not measured.
+
+**Tests** (`tests/test_recursos.py`, about 1 s).
+- `test_hours_by_cbo` (the brief's test).
+- `test_categories_and_values`.
+- `test_end_to_end_and_identifiers_never_requested`: synthetic PF and LT files with the 40- and 28-field layouts, two states and two years, with the reader spied on.
+- `test_resume_skips_finished_parts`:
+  - a second call redoes nothing, and a removed part is the only one redone, with byte-identical output;
+  - `--segundos 0` starts nothing;
+  - with a fake clock (30 s per part, budget 100 s), three parts are done and one left.
+- `test_missing_and_inconsistent_files`: a missing file, `--permitir-faltas`, a wrong `COMPETEN`, a missing field, and a CNES in two states.
+- `test_scripts_never_reference_outcomes` (08 and 09).
+
+**Compatibility.** The new tests pass on Python 3.13.18 with pandas 3.0.5 and on Python 3.10.20 with pandas 2.3.3 (numpy 2.2.6, scipy 1.15.3), under `-W error` on both. The full suite passes under both.
+
+**Not verified.** (1) Not run on real data. (2) The hour unit against `IT_CNES_1706.pdf`. (3) The real field widths of PF and LT, and the time of a real SP part with its decompression on the author's computer. (4) rho, which no outcome-free run can give.
+
+## 30/11/2026: final review fixes (Phase 1 runnable within the machines' limits)
+
+Written before the code is run on real data. The final review of Tasks 1-9 found that 01 and 02 could not run within
+the author's computer's limits (calls of about 150 s, 3 GB of memory), that 06-08 wrote only at the end, and a few
+smaller points; the controller's rulings and user decision 1 are applied here. Earlier passages that this entry
+changes are marked **superseded** in place.
+
+**Downloads (`code/00_download.py`).**
+- The `sih` group adds the RD files of January-June 2026 (processing months; 27 x 138 = 3,726 files): admissions of
+  late 2025 billed in 2026 were selected out by the timing of discharge (length of stay, death). The admission years
+  kept stay 2015-2025 (06). A month not yet published is reported missing, as before.
+- Files the server reports missing are recorded in `DATA_MISSING.txt` (repository root, `date  path`, sorted), and
+  removed from it once downloaded; 01 and 02 read it.
+- Default budget 90 s (the shell allows about 150 s); `--sem-limite` runs without a budget (for a run in PowerShell on
+  Windows: standard library only). Chosen over `--segundos 0` because in 09 (same pattern) 0 means no time left.
+- The socket timeout of each attempt is at most the time left in the budget (at least 1 s; at most 60 s FTP, 120 s
+  HTTP), so a stalled transfer cannot outlast the call.
+- `DATA_SHA256SUMS.txt` and `DATA_MISSING.txt` are written with LF line ends (`newline='\n'`) and forward slashes
+  whatever the system; a CRLF file of an earlier run is still read.
+- The `DADOS` environment variable (a redirection of the downloads that nothing read) is removed.
+
+**SIH reduction in parts (`code/01_sih.py`, `code/dbc.py`).**
+- A part is one RD file. It is reduced and written as four files in `data/derived/sih/partes/` (`base_`, `desfechos_`,
+  `admissoes_` and `contagens_` + `RD{UF}{AA}{MM}.csv.gz`), first under temporary names, then renamed with the base
+  file last; a part counts as done only when its base file exists, so a cut call leaves no partial part, and its
+  temporary files are removed by the next call. Parts are done the latest year first, within `--segundos` (default
+  90), judged from the longest part so far, as in 09.
+- A year is assembled (`base_<ano>`, `desfechos_<ano>`, `volume_mes_<ano>`, `ids_<ano>`; base renamed last) when every
+  part of the year exists and every later year is assembled. Within the year one row per AIH, the latest competence
+  (`mantidos`: int64 ids; only the rows of repeated ids are sorted); then the AIHs whose id is in a later year's
+  `ids_<ano>` are removed (`contidos`: binary search in the sorted int64 ids, equal to `np.isin`, tested; it copies
+  neither array). Years go from 2026 down to 2015, so no file is rewritten after it is assembled, and the Python sets
+  of the first version are gone. The rows are streamed from the parts to the year's files (gzip level 6).
+- A missing RD file holds its year and every earlier one. A file listed in `DATA_MISSING.txt` (not published) is
+  listed by the run and stops it until `--aceitar-nao-publicados`, which assembles the year without it and prints the
+  files left out; a file missing for any other reason stops the run (`FileNotFoundError`) until it is downloaded.
+  The partial-year problem of the first version (a year written with `--ufs` or `--permitir-faltas` and later skipped
+  as reduced) cannot occur: `--ufs` and `--anos` choose only the files reduced in a call, never what a year holds.
+- Volumes: `volume_hospital.csv.gz` from the base files read in blocks of 500,000 rows (only `cnes, idade, car_int,
+  dt_inter, condicao`), the counts of each block summed; equal to the first version's counts (tested on a fixture).
+  Written once every year is assembled, again when a base file is newer, or with `--so-volume`.
+- `N_AIH` must be all digits (it is 13 digits by layout); an `IDENT` 1 row with a blank or non-digit number is dropped
+  and counted. The admissions that `_compacta` drops (CNES or month of admission not a number) are counted per part
+  and per year and printed.
+- Report per year (codes and counts, no outcome): records read, rows dropped, duplicates removed within the year and
+  found again in a later year, admissions by condition, the `IDENT` codes of every record, the `COD_IDADE`, `CAR_INT`
+  and `SEXO` codes of the four-condition rows of the parts (before deduplication), the `TPDISEC` codes of the valid
+  `DIAGSEC1-9` diagnoses and their fill rate, and the ten most frequent `DIAGSEC1-9` and `DIAG_SECUN` values as read.
+- Secondary diagnoses: only valid ICD-10 codes (stripped, upper case, a letter and two digits first: `CID_VALIDO`)
+  are kept; `0000` and other placeholders are dropped and counted. `DIAG_SECUN` (no type; zeroed from 2015) goes to its
+  own column `diag_secun`, so the fill rate of `TPDISEC` (which decides user decision 3) is computed over `DIAGSEC1-9`
+  only. `charlson_todos` counts `DIAGSEC1-9` and `DIAG_SECUN`; `charlson_pre` only typed `DIAGSEC1-9` codes.
+- `code/dbc.py`: `le_dbf` memory-maps the records and decodes each distinct value of a field once (a column of codes
+  then costs 8 bytes a row); values identical to the plain decoding (tested). `--refazer` is gone: to redo a part or a
+  year, remove its files.
+
+**Hospitals in parts (`code/02_hospitais.py`).**
+- One part per ST file (`data/derived/hospitais_partes/ST{UF}{AA}{MM}.csv.gz`, written through a temporary name),
+  within the budget: the hospital rows of the file with the columns the classification and the OSS screen need, and
+  `motivo_oss`, the screen computed on the whole file (a maintainer that is not a hospital still flags the hospital).
+  The SIH hospital list used is saved with the parts (`_filtro.txt`); another list stops the run, so parts made with
+  different filters are never mixed. Without `volume_hospital_mes.csv.gz` the run stops unless `--sem-sih`.
+- `data/derived/oss_candidatos.csv.gz` (one row per CNES, reason, legal nature and maintainer CNPJ, with the first and
+  last month) is written from the parts once all exist: no second pass over the ST files. The controller builds the
+  OSS list from it and the official lists with the author.
+- The coordinates of each dump are cached as `data/derived/coordenadas_cnes_<AAAAMM>.csv.gz` (every row: `cnes, lat,
+  lon, motivo`), one dump per call, as its first step.
+- `--classificar` (after the OSS list is approved) builds `hospitais_mes.csv.gz` from the parts (read as categorical
+  columns) and the cached coordinates. The OSS list is applied by an interval merge (`oss_vetorial`: the list merged on
+  CNES with the hospital-months, then the months inside an interval), equal to the per-row `oss_em` on a fixture of
+  3,000 rows (tested); the legal-nature rule and the coordinate join run once per distinct value. An empty OSS list
+  prints a WARNING (06 then stops, below).
+
+**Two-type design (user decision 1).** If the OSS conditional F is below 10, OSS joins public in the IV (two endogenous
+types) and the OSS contrast comes only from path 1; otherwise OSS is a third type. So that one cloud run gives both:
+- `code/04_distancias.py`: `d_publico_oss` (nearest capable public or OSS hospital), `z2_filantropico = d_publico_oss -
+  d_filantropico`, `z2_lucrativo = d_publico_oss - d_lucrativo`, `fora_da_uf_publico_oss`.
+- `code/06_amostra.py`: `amostra_iv2`, `motivo_fora_iv2`, the same reasons with the z2 instruments (it does not need
+  `z_oss`); `07_exclusoes.csv` gains the rows of etapa `iv2`, counted again from the population.
+- `code/07_primeiro_estagio.py`: specification `principal_2tipos` (as `principal`: state x year, patient groups and
+  `charlson_pre_cat` absorbed, the same controls and years; endogenous `tipo_filantropico`, `tipo_lucrativo`, so OSS
+  admissions count as public; instruments `z2_*`; sample `amostra_iv2`), for all five samples; validated against
+  linearmodels and `05_estimadores.f_sw`/`f_sw_score` as the three-type design (tests).
+- `code/08_poder.py`: path `iv_2tipos` (the MDE rows of `principal_2tipos`; contrasts filantropico and lucrativo).
+
+**Other points.**
+- `code/04_distancias.py`: the volume's CNES are padded to 7 digits (`cnes7`) before the merge with `hospitais_mes`,
+  and the volume is limited to the admission years 2015-2025 before anything is counted (the rows left out are
+  printed); `--minimo` other than 12 writes `distancias_minimo<N>.csv.gz`, never the main file.
+- `code/06_amostra.py`: reads the base files of 2015-2026; adds `munic_mov` (harmonized as `munic_res`; for the check
+  of admissions in the own municipality) and `diag4` (four-character principal diagnosis); prints the TPDISEC fill
+  rate by year of admission over `DIAGSEC1-9`.
+- `code/05_estimadores.py`: the docstrings of `iv` and `ajuste` say that their defaults are the toy specification and
+  that real runs take the specification from 07 and 08.
+- `code/09_recursos.py`: default budget 90 s.
+
+**Parts of 06, 07 and 08 (cloud, with `nohup` and a log).** 06 writes one part per base file
+(`data/derived/amostra_partes/<run>/amostra_<ano>.csv.gz`, no header, and its counts in `amostra_<ano>.json`) and joins
+them into `amostra.csv.gz` (a header gzip member and the parts' bytes, which gzip readers take as one stream); 07 and 08
+write one part per (specification or path, sample) block (`data/derived/primeiro_estagio_partes/<run>/`,
+`data/derived/poder_partes/<run>/`) and assemble their results file at the end. A rerun skips the parts written (and
+does not read a frame whose blocks are all written). `<run>` is the start of the SHA-256 of the inputs and of the code,
+so a part made from other inputs or code is never reused (the folders of other runs are removed). 07 now catches a
+RuntimeError (the fixed effects not absorbed within the iteration limit) and records it in its block's `nota`, as 08
+did. 06 stops (`RuntimeError`, after printing the exclusions, without writing `amostra.csv.gz` or `07_exclusoes.csv`)
+when `amostra_iv` or `amostra_iv2` is empty; an empty OSS list empties `amostra_iv`. In 08 each path's frame is now
+read inside the function that estimates it, so it is released with the pooled sample (a deferred minor of Task 9).
+
+**Memory and time** (cloud, synthetic files of national size; Python 3.10.20 with pandas 2.3.3 and numpy 2.2.6, as on
+the author's computer; peak resident memory of the process). Target on the author's computer: 1.5 GB.
+
+| Step | Synthetic input | Time | Peak |
+|---|---|---|---|
+| 01, one part | RD file of 200,000 records, 113-field layout (730-byte records, 146 MB DBF): 21,336 four-condition rows, 194,078 admissions | 3.6 s (2.8 reduce, 0.8 write) | 348 MB (the mapped DBF included) |
+| 01, one year | 324 parts, 1.30 million base rows, 12.0 million admissions (103 MB of parts), ids of 11 later years (14 million) | 32 s | 609 MB |
+| 01, volumes | 12 base files of 1.3 million rows (304 MB) | 34 s | 343 MB |
+| 02, one part | ST file of 100,000 establishments, 201 fields (705-byte records) | 0.7 s | 178 MB |
+| 02, one dump | `tbEstabelecimento` of 600,000 rows and 55 columns (540 MB of CSV) | 10.5 s | 314 MB |
+| 02, candidates | 3,564 parts | 8.9 s | 109 MB |
+| 02, classification | 3,564 parts, 1,003,200 hospital-months (7,600 hospitals), two coordinate tables of 600,000 rows | 30.6 s | 653 MB |
+
+With pandas 3.0.5 (Python 3.13): 01 part 3.7 s / 407 MB, year 29 s / 659 MB, volumes 35 s / 435 MB; 02 classification
+41 s / 971 MB. The first reader took 3.7 s and 587 MB for the reading and reduction of the same 200,000-record part
+(now 2.8 s and 348 MB). The scripts estimate a step from these times doubled (0.7 s per MB of a year's parts, 0.25 s
+per MB of base files, 5 ms per part file read) and start it only if it fits in the time left, or as the first step of
+a call; the year and the volumes take about a third of a 90 s call here. The speed of the author's computer relative to
+the cloud is not measured: the first real calls print the time of every part and step.
+
+**Tests.** `tests/test_download.py` (no-limit mode and default budget, socket timeout within the budget, LF and
+forward slashes, `DATA_MISSING.txt` recorded and cleared, 2026 in the list); `tests/test_sih.py` (resume with a fake
+clock gives the same bytes as one long call; a cut call leaves no partial part; a year waits for every part, and
+unpublished files need the flag; int64 cross-year deduplication with 13-digit ids; `mantidos` equals `deduplica`;
+`contidos` equals `np.isin`; streaming volumes equal the whole-frame volumes; valid ICD codes, `diag_secun`, the fill
+rate over `DIAGSEC1-9`; the report counts); `tests/test_dbc.py` (the new reader against plain decoding);
+`tests/test_hospitais.py` (interval merge equals the per-row rule, categorical and text columns classify alike; parts,
+coordinates and candidates with a fake clock, each ST file read once; a cut call; the classification; the filter check
+and unpublished files); `tests/test_distancias.py` (two-type distances; CNES padding, years filter and the suffixed
+file); `tests/test_amostra.py` (two-type IV sample; `munic_mov`, `diag4`, 2026 file; Charlson with `diag_secun` and
+invalid codes; 06 and 07 parts, rerun, a RuntimeError recorded, an empty IV sample); `tests/test_poder.py` (the
+two-type path; 08 parts and a RuntimeError recorded). The seven ResourceWarning failures under `-W error` of the
+earlier suite are gone: four came from test code that left files open (`test_dbc.py`, `test_sih.py`, now closed),
+three from 00's checksum reader (now read in a `with` block). Full suite: 183 passed, 2 skipped (the pyreaddbc and
+official-file comparisons) on Python 3.13.18 / pandas 3.0.5 and on Python 3.10.20 / pandas 2.3.3, with and without
+`-W error`.
+
+**Not verified.** (1) Not run on real data. (2) The speed of the author's computer (see above). (3) The codes printed
+by the report (`IDENT`, `COD_IDADE`, `CAR_INT`, `SEXO`, `TPDISEC`) still have to be checked against `IT_SIHSUS_1603.pdf`
+before the results commit. (4) The layout of the real `tbEstabelecimento` (the cache reads three columns by name).
