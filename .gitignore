@@ -1,0 +1,19 @@
+# raw downloads (archived separately; checksums in DATA_SHA256SUMS.txt)
+data/raw/
+data/derived/
+__pycache__/
+*.pyc
+.pytest_cache/
+# LaTeX
+*.aux
+*.log
+*.out
+*.fls
+*.fdb_latexmk
+*.bbl
+*.blg
+*.synctex.gz
+*.toc
+*.xdv
+# compiled helper (code/dbc.py)
+build/
