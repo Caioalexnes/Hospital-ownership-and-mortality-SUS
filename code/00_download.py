@@ -34,7 +34,9 @@ Files, by group (addresses checked on 30/11/2026):
                - health regions (Ministry of Health, DATASUS territorial base of June 2026,
                  ftp.datasus.gov.br/territorio/tabelas/2026/06-base_territorial_jun26.zip: tb_municip, tb_regsaud).
 
-The DATASUS FTP is unreliable: on 30/11/2026 it accepted directory listings and then refused connections. A
+The DATASUS FTP is unreliable: it often lets a new connection time out (WinError 10060 on Windows) while an open one
+keeps working, so one FTP control connection is kept open and reused across the files of a run (checked with NOOP
+and replaced when it stops answering; dropped after any error or a transfer stopped halfway). A
 refused connection, a timeout or a temporary FTP error is retried with a growing pause (`espera`, doubled each
 time, up to 120 s). A file is written to NAME.part and renamed when complete, so a cut call never leaves a
 partial file that looks complete; the .part is kept and the next call resumes from its size (FTP REST, HTTP Range).
@@ -46,6 +48,9 @@ Usage (from the repository root): python code/00_download.py GRUPO [--segundos 9
   --segundos (default 90): the call stops before the budget, keeping the partly downloaded file, and the next call
   resumes it. --sem-limite: no time budget (a run in a terminal of its own, for instance PowerShell on Windows: the
   script needs only the standard library, and every path it writes is relative to the repository root).
+  Without a budget a file that gives up does not stop the run (a pause of 60 s, then the next file), and the files
+  left are tried again in further passes while passes make progress (at most 20; it stops after 3 passes in a row
+  that download nothing).
   Exit status: 0 when every file of the group is present or reported missing; 2 when files are left (time or
   connection), with their number on the last line. cnes_base (340 MB and 640 MB) takes several calls.
 Outputs: data/raw/datasus/{sih,cnes/ST,cnes/LT,cnes/PF,cnes_base}/ and data/raw/municipios/ (not in the
@@ -76,6 +81,8 @@ ANOS = range(2015, 2026)
 # Months of processing of the RD files: 2015-2025, and January-June 2026 (late-2025 admissions billed in 2026).
 MESES_RD = [(a, m) for a in ANOS for m in range(1, 13)] + [(2026, m) for m in range(1, 7)]
 SEGUNDOS = 90
+PAUSA_FALHA = 60.0                                     # pause after a file gives up, no-limit mode (s)
+PASSADAS = 20                                          # no-limit mode: passes over the files left
 FTP = 'ftp://ftp.datasus.gov.br/'
 SIH = FTP + 'dissemin/publicos/SIHSUS/200801_/Dados/'
 CNES = FTP + 'dissemin/publicos/CNES/200508_/Dados/'
@@ -137,23 +144,69 @@ def sha256(caminho):
 
 
 # ---------------------------------------------------------------- real fetchers (return an iterator of blocks)
+_CONEXOES = {}                                        # (host, port) -> open ftplib.FTP, reused across files
+
+
+def _conexao(host, port, timeout):
+    """An FTP control connection to host:port, logged in and in binary mode, reused across files: the DATASUS server
+    often lets a new connection time out (WinError 10060) while an open one keeps working. A cached connection is
+    checked with NOOP and replaced when it no longer answers."""
+    f = _CONEXOES.get((host, port))
+    if f is not None:
+        try:
+            f.timeout = timeout
+            f.sock.settimeout(timeout)
+            f.voidcmd('NOOP')
+            return f
+        except Exception:
+            _descarta(host, port)
+    f = ftplib.FTP(timeout=timeout)
+    f.connect(host, port)
+    f.login()
+    f.voidcmd('TYPE I')
+    _CONEXOES[(host, port)] = f
+    return f
+
+
+def _descarta(host, port):
+    f = _CONEXOES.pop((host, port), None)
+    if f is not None:
+        try:
+            f.close()
+        except Exception:
+            pass
+
+
+def fecha_conexoes():
+    """Closes the cached FTP connections (end of a run)."""
+    for host, port in list(_CONEXOES):
+        f = _CONEXOES.get((host, port))
+        try:
+            f.quit()
+        except Exception:
+            pass
+        _descarta(host, port)
+
+
 def _ftp(url, inicio=0, timeout=60):
     p = urllib.parse.urlparse(url)
     caminho = urllib.parse.unquote(p.path)
-    f = ftplib.FTP(timeout=timeout)
+    host, port = p.hostname, p.port or 21
+    ok = False
     try:
-        f.connect(p.hostname, p.port or 21)
-        f.login()
-        f.voidcmd('TYPE I')
+        f = _conexao(host, port, timeout)
         try:
             tamanho = f.size(caminho)
         except ftplib.error_perm as e:
             if str(e).startswith('550'):
+                ok = True                             # the connection is fine; the file is not there
                 raise Ausente(url)
             tamanho = None
         if tamanho is not None and inicio > tamanho:
+            ok = True
             raise ParcialInvalido(url)
         if tamanho is not None and inicio == tamanho:
+            ok = True
             return                                    # the partial file is already complete
         c = f.transfercmd('RETR ' + caminho, rest=inicio or None)
         lidos = inicio
@@ -169,8 +222,10 @@ def _ftp(url, inicio=0, timeout=60):
         f.voidresp()                                  # 226, or error_temp when the server cut the transfer
         if tamanho is not None and lidos != tamanho:
             raise ConnectionError(f'{url}: received {lidos} of {tamanho} bytes')
+        ok = True
     finally:
-        f.close()
+        if not ok:                                    # an error or a transfer stopped halfway: never reuse it
+            _descarta(host, port)
 
 
 def _http(url, inicio=0, timeout=120):
@@ -324,12 +379,15 @@ def grava_ausentes(ausentes, raiz=RAIZ):
                     'date  path (code/00_download.py)')
 
 
-def executar(grupo, segundos, buscar=None, raiz=RAIZ, limite=None, espera=5.0, tentativas=5, verificar=False):
+def executar(grupo, segundos, buscar=None, raiz=RAIZ, limite=None, espera=5.0, tentativas=5, verificar=False,
+             pausa_falha=PAUSA_FALHA):
     """Downloads the files of the group not yet present, until `segundos` have passed (None: no time limit). Returns
     a dict of lists of relative paths: baixados, ja_presentes, ausentes, pendentes (not done: time or connection). A
     file that exists and has a recorded checksum is trusted without being read again (it only reaches its final name
     when complete); `verificar=True` re-hashes every existing file and downloads again the ones that differ. Files
-    reported missing are recorded in DATA_MISSING.txt, and removed from it once present."""
+    reported missing are recorded in DATA_MISSING.txt, and removed from it once present. With a time budget the call
+    stops after two consecutive files give up (the next call resumes); without one (segundos None) it pauses
+    `pausa_falha` s after a file gives up and goes on with the next file."""
     prazo = None if segundos is None else time.monotonic() + segundos
     lista = arquivos(grupo)[:limite]
     somas = somas_registradas(raiz)
@@ -370,7 +428,10 @@ def executar(grupo, segundos, buscar=None, raiz=RAIZ, limite=None, espera=5.0, t
             print(f'failed   {rel}: {e!r}', file=sys.stderr, flush=True)
             r['pendentes'].append(rel)
             falhas += 1
-            parar = falhas >= 2                      # the server keeps refusing: stop and let the next call resume
+            if prazo is not None:
+                parar = falhas >= 2                  # the server keeps refusing: stop and let the next call resume
+            elif pausa_falha:
+                time.sleep(pausa_falha)              # no budget: give the server a rest, then go on
             continue
         falhas = 0
         if rel in somas and somas[rel] != h:
@@ -400,10 +461,22 @@ def main(argv=None):
     ap.add_argument('--verificar', action='store_true',
                     help='re-hash every file already present (slow) and download again the ones that differ')
     a = ap.parse_args(argv)
-    r = executar(a.grupo, None if a.sem_limite else a.segundos, verificar=a.verificar)
-    total = sum(len(v) for v in r.values())
-    print(f"{a.grupo}: {len(r['baixados'])} downloaded, {len(r['ja_presentes'])} already present, "
-          f"{len(r['ausentes'])} missing on the server, {len(r['pendentes'])} left of {total}")
+    try:
+        passada, sem_avanco = 0, 0
+        while True:
+            passada += 1
+            r = executar(a.grupo, None if a.sem_limite else a.segundos, verificar=a.verificar)
+            total = sum(len(v) for v in r.values())
+            print(f"{a.grupo}: {len(r['baixados'])} downloaded, {len(r['ja_presentes'])} already present, "
+                  f"{len(r['ausentes'])} missing on the server, {len(r['pendentes'])} left of {total}", flush=True)
+            # without a budget, go over the files left again while passes make progress (at most PASSADAS passes,
+            # stopping after 3 passes in a row that download nothing)
+            sem_avanco = 0 if r['baixados'] else sem_avanco + 1
+            if not (a.sem_limite and r['pendentes'] and passada < PASSADAS and sem_avanco < 3):
+                break
+            print(f"{a.grupo}: pass {passada + 1} over the {len(r['pendentes'])} files left", flush=True)
+    finally:
+        fecha_conexoes()
     return status_de_saida(r)
 
 

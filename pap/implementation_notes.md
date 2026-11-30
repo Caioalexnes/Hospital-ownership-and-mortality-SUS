@@ -698,3 +698,18 @@ official-file comparisons) on Python 3.13.18 / pandas 3.0.5 and on Python 3.10.2
 **Not verified.** (1) Not run on real data. (2) The speed of the author's computer (see above). (3) The codes printed
 by the report (`IDENT`, `COD_IDADE`, `CAR_INT`, `SEXO`, `TPDISEC`) still have to be checked against `IT_SIHSUS_1603.pdf`
 before the results commit. (4) The layout of the real `tbEstabelecimento` (the cache reads three columns by name).
+
+## 30/11/2026: first real downloads; DBC decoding checked against pyreaddbc
+
+- First run on Windows (`--sem-limite`): `ibge` and `cnes_base` complete; `cnes_lt`, `cnes_pf` and `cnes_st` stopped
+  after two files in a row gave up. Most attempts failed while connecting (WinError 10060), while open connections
+  transferred normally (the two CNES dumps, 340 MB and 640 MB, arrived whole). All 24 files match their recorded
+  SHA-256 (`sha256sum -c DATA_SHA256SUMS.txt` on the author's computer).
+- Change to `code/00_download.py`: one FTP control connection is kept open and reused across files (checked with
+  NOOP, replaced when it stops answering, dropped after any error or a transfer stopped halfway). Without a time
+  budget a file that gives up no longer stops the run (60 s pause, then the next file), and the files left are tried
+  again in further passes while passes make progress (at most 20; stop after 3 passes in a row with no download).
+- DBC decoding: `code/dbc.py` (vendored blast, compiled on the author's computer) and pyreaddbc 2.0.4 (in the cloud)
+  give byte-identical DBF files for two real files: `PFAL1706.dbc` (2,308,311 bytes; DBF 11,128,484 bytes, 48,379
+  records, 40 fields, SHA-256 21e66c4633660f1e...) and `STAC1501.dbc` (37,202 bytes; DBF 372,727 bytes, 749 records,
+  201 fields, SHA-256 bdf573b715d7f9e7...). This settles the comparison with the reference decoder (Task 3 ruling).

@@ -286,3 +286,106 @@ def test_missing_files_recorded_then_cleared(tmp_path, monkeypatch):
     assert set(dl.ausentes_registrados(str(tmp_path))) == {lista[1][1]}
     r = dl.executar('sih', 100, buscar=lambda u: b'b', raiz=str(tmp_path), limite=2, espera=0)
     assert r['baixados'] == [lista[1][1]] and dl.ausentes_registrados(str(tmp_path)) == {}
+
+
+def test_no_limit_mode_goes_on_after_failures(tmp_path):
+    """Without a budget, files that give up do not stop the run: the next files are still fetched."""
+    lista = dl.arquivos('cnes_lt')[:6]
+    ruins = {u for u, _ in lista[:3]}
+
+    def buscar(url):
+        if url in ruins:
+            raise TimeoutError(10060, 'connection attempt failed')
+        return b'ok'
+
+    r = dl.executar('cnes_lt', None, buscar=buscar, raiz=str(tmp_path), limite=6, espera=0, tentativas=1,
+                    pausa_falha=0)
+    assert len(r['pendentes']) == 3 and len(r['baixados']) == 3
+
+
+class _FTPFalso:
+    conexoes = 0
+    falhar_proxima = False
+    arquivos = {'/d/A.dbc': b'aaaa', '/d/B.dbc': b'bb'}
+
+    def __init__(self, timeout=None):
+        self.timeout = timeout
+        self.sock = type('S', (), {'settimeout': lambda self, t: None})()
+        self.vivo = True
+
+    def connect(self, host, port):
+        _FTPFalso.conexoes += 1
+
+    def login(self):
+        pass
+
+    def voidcmd(self, cmd):
+        if not self.vivo:
+            raise EOFError('closed')
+        return '200 ok'
+
+    def size(self, caminho):
+        return len(self.arquivos[caminho])
+
+    def transfercmd(self, cmd, rest=None):
+        dados = self.arquivos[cmd.split(' ', 1)[1]][rest or 0:]
+        falhar = _FTPFalso.falhar_proxima
+        _FTPFalso.falhar_proxima = False
+
+        class Canal:
+            enviado = False
+
+            def recv(self, n):
+                if falhar:
+                    raise TimeoutError('cut')
+                if self.enviado:
+                    return b''
+                self.enviado = True
+                return dados
+
+            def close(self):
+                pass
+        return Canal()
+
+    def voidresp(self):
+        return '226'
+
+    def close(self):
+        self.vivo = False
+
+    def quit(self):
+        self.vivo = False
+
+
+def test_ftp_connection_reused_and_replaced_after_error(monkeypatch):
+    monkeypatch.setattr(dl.ftplib, 'FTP', _FTPFalso)
+    monkeypatch.setattr(_FTPFalso, 'conexoes', 0)
+    dl.fecha_conexoes()
+    assert b''.join(dl._ftp('ftp://h/d/A.dbc')) == b'aaaa'
+    assert b''.join(dl._ftp('ftp://h/d/B.dbc')) == b'bb'
+    assert _FTPFalso.conexoes == 1                     # one control connection for both files
+    _FTPFalso.falhar_proxima = True
+    with pytest.raises(TimeoutError):
+        b''.join(dl._ftp('ftp://h/d/A.dbc'))
+    assert dl._CONEXOES == {}                          # dropped after the error
+    assert b''.join(dl._ftp('ftp://h/d/A.dbc', 2)) == b'aa'      # resumed on a new connection
+    assert _FTPFalso.conexoes == 2
+    gerador = dl._ftp('ftp://h/d/B.dbc')
+    next(gerador)
+    gerador.close()                                    # a transfer stopped halfway is never reused
+    assert dl._CONEXOES == {}
+    dl.fecha_conexoes()
+
+
+def test_no_limit_main_repeats_passes_while_progress(monkeypatch):
+    vazio = {'baixados': [], 'ja_presentes': [], 'ausentes': [], 'pendentes': []}
+    respostas = [dict(vazio, baixados=['a'], pendentes=['b', 'c']), dict(vazio, baixados=['b'], pendentes=['c']),
+                 dict(vazio, pendentes=['c']), dict(vazio, pendentes=['c']), dict(vazio, pendentes=['c']),
+                 dict(vazio, pendentes=['c'])]
+    chamadas = []
+    monkeypatch.setattr(dl, 'executar', lambda g, s, verificar=False: chamadas.append(s) or respostas.pop(0))
+    assert dl.main(['cnes_lt', '--sem-limite']) == 2
+    assert chamadas == [None] * 5                      # 2 passes with progress, then 3 without: stop
+    respostas[:] = [dict(vazio, pendentes=['x'])]
+    chamadas.clear()
+    assert dl.main(['cnes_lt']) == 2 and chamadas == [90]          # with a budget: one pass only
