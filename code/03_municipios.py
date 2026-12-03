@@ -152,6 +152,9 @@ def le_sedes(caminho):
     return df[['munic7', 'uf', 'lat', 'lon', 'capital']].reset_index(drop=True)
 
 
+# Table 9923, classification 'Situacao do domicilio': 6795 Total, 1 Urbana, 2 Rural (codes in the API response of
+# 30/11/2026, D4C/D4N).
+CLASSE_TOTAL, CLASSE_URBANA = '6795', '1'
 SIDRA_AUSENTE = ('...', '..', '-', 'X', '')       # SIDRA symbols for a value that does not exist or is withheld
 
 
@@ -290,14 +293,14 @@ def monta(sedes, pop, censo, idhm, regioes):
     faltam = [a for a in ANOS_ESTIMADOS if a not in est.columns]
     if faltam:
         raise KeyError('table 6579: years %s missing; years found: %s' % (faltam, sorted(est.columns)))
-    faltam = [c for c in ('0', '1') if c not in cen.columns]
+    faltam = [c for c in (CLASSE_TOTAL, CLASSE_URBANA) if c not in cen.columns]
     if faltam:
-        raise KeyError('table 9923: classes %s (0 Total, 1 Urbana) missing; classes found: %s'
-                       % (faltam, sorted(cen.columns)))
+        raise KeyError('table 9923: classes %s (%s Total, %s Urbana) missing; classes found: %s'
+                       % (faltam, CLASSE_TOTAL, CLASSE_URBANA, sorted(cen.columns)))
     for a in ANOS_ESTIMADOS:
         base['populacao_%d' % a] = est[a].reindex(base.index)
-    total = cen['0'].reindex(base.index)
-    urbana = cen['1'].reindex(base.index)
+    total = cen[CLASSE_TOTAL].reindex(base.index)
+    urbana = cen[CLASSE_URBANA].reindex(base.index)
     base['populacao_2022'] = total
     base['populacao_2023'] = (base['populacao_2022'] + base['populacao_2024']) / 2
     base['populacao_2023_interpolada'] = base['populacao_2023'].notna()     # True only where it was computed

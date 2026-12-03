@@ -754,3 +754,8 @@ before the results commit. (4) The layout of the real `tbEstabelecimento` (the c
 - `03_municipios.py`: the 2022 localities file lists each of the 26 state capitals twice ("Capital Estadual" and
   "Sede Municipal") at the same point; the reader now keeps one row (capital True) and still stops on a code at two
   different points.
+- `03_municipios.py`, second fix of the real run: in the SIDRA API response of table 9923 (Census 2022, "Situacao do
+  domicilio") the class Total is 6795 (Urbana 1, Rural 2), not 0 as the reader assumed; the codes are now constants
+  (CLASSE_TOTAL, CLASSE_URBANA). Dry run on the real files: 5,571 municipalities (5,570 seats plus Fernando de
+  Noronha, 2605459, which the DATASUS territorial base lists without a seat), 27 capitals, IDHM empty for 3
+  municipalities installed after 2010 without a documented origin (1504752, 2206720, 5006275).

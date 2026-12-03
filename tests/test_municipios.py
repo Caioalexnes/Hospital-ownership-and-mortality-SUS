@@ -81,7 +81,7 @@ def censo(mapa):
     """mapa: munic7 -> (total, urbana, rural)."""
     linhas = []
     for m, (t, u, r) in mapa.items():
-        linhas += [(m, 2022, t, '0'), (m, 2022, u, '1'), (m, 2022, r, '2')]
+        linhas += [(m, 2022, t, '6795'), (m, 2022, u, '1'), (m, 2022, r, '2')]
     return sidra(linhas, classe=True)
 
 
@@ -176,7 +176,7 @@ def test_le_sidra_estimates_and_census():
     assert a[('5300108', 2015)] == 2914830 and a[('5300108', 2025)] == 3094325
     assert np.isnan(a[('1100015', 2015)])                  # '...' is missing, not zero
     c = mun.le_sidra(censo({'5300108': (2817381, 2800000, 17381)}))
-    assert c.set_index('classe')['valor'].to_dict() == {'0': 2817381, '1': 2800000, '2': 17381}
+    assert c.set_index('classe')['valor'].to_dict() == {'6795': 2817381, '1': 2800000, '2': 17381}
 
 
 def test_le_sidra_without_expected_column_raises():
