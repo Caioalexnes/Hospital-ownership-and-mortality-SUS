@@ -1086,3 +1086,15 @@ with new options, never by copies of them.
   main population (9,825,117) and IV sample (9,804,844), with their own types or distances; `sem_duvida` drops
   431,261 admissions in doubtful months (type undefined), leaving 9,393,856 and an IV sample of 9,373,606;
   `com_eletivas` keeps the elective admissions: population 10,372,394, IV sample 10,350,192.
+
+## 03/12/2026: admission margin (Check 12) on real data (no outcome read)
+
+- Run in the cloud, code at fd885d9 (`10_margem.py`), on the main sample of the Phase 1 run. 50,139 cells per
+  condition (main years), 45 left out for a missing value, 9 singletons, 50,085 used, 5,565 municipalities.
+- Flagged at 5% (`results/10_margem.csv`): stroke (`z_filantropico` +, `z_oss` −), heart failure (`z_lucrativo` +,
+  `z_oss` −) and pneumonia (`z_filantropico` +, `z_lucrativo` +); AMI none. One standard deviation of a flagged
+  instrument moves admissions per resident by 5-13% of the condition's mean (weighted means per 1,000 residents per
+  year: AMI 0.61, stroke 1.04, heart failure 0.93, pneumonia 1.86); for AMI, every instrument moves it by under 2%.
+- By plan Check 12, the IV estimates of stroke, heart failure and pneumonia are reported as possibly including
+  selection at admission, and the pooled H1 and H2 estimates are reported again on AMI alone
+  (`c12_sem_sinalizadas`), beside the registered pooled estimates, which stay primary.
