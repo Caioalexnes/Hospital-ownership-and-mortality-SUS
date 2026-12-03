@@ -59,5 +59,10 @@ rename temporary files over finished ones and remove temporary files.
 9. **Admission margin** (`code/10_margem.py`, PAP Check 12; reads no outcome), in the cloud after step 7: `python code/10_margem.py`
    writes `results/10_margem.csv`.
 10. **Resources** (`code/09_recursos.py`), on the author's computer, repeated as the scripts of steps 2-3.
+11. **Estimates on the outcomes** (`code/11_estimacao.py`), in the cloud, once, only after the author's go-ahead
+   (Phase 2 plan, Task 9): it needs `results/10_margem.csv` (step 9), every sample file of steps 7-8 and the outcome
+   files `data/derived/sih/desfechos_2015.csv.gz` to `desfechos_2026.csv.gz`, staged from the author's computer only
+   at that gate; `nohup python code/11_estimacao.py > 11.log 2>&1 &` writes `results/11_estimativas.csv` and
+   `results/11_desfechos.csv` (B = 9,999 bootstrap samples; `--b-wre` is for tests).
 
 `code/05_estimadores.py` (the estimators on simulated outcomes) reads no data and can run anywhere.

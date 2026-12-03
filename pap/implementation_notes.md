@@ -1098,3 +1098,62 @@ with new options, never by copies of them.
 - By plan Check 12, the IV estimates of stroke, heart failure and pneumonia are reported as possibly including
   selection at admission, and the pooled H1 and H2 estimates are reported again on AMI alone
   (`c12_sem_sinalizadas`), beside the registered pooled estimates, which stay primary.
+
+## 03/12/2026: estimates on the outcomes (`code/11_estimacao.py`; PAP Sections 5, 7-9; tested on synthetic outcomes only)
+
+Written before any outcome is read (Phase 2 plan, Task 6). The only script that opens `desfechos_<ano>`; it runs once,
+at Task 9's gate. Tests (`tests/test_estimacao.py`) use synthetic files in temporary folders only; no outcome file
+exists in this repository.
+
+- **Flagged conditions** from `results/10_margem.csv` (any `sinalizado` True); the run stops before opening any
+  outcome file if it is missing. On the real file (entry above) they are stroke, heart failure and pneumonia, so
+  `c12_sem_sinalizadas` is the pooled contrasts on AMI alone.
+- **Outcomes** (rulings of 03/12/2026), from the text of the files, stripped: `morte` 100 for MORTE '1' or '1.0', 0
+  for '0' or '0.0', else missing; `transferencia` 100 for COBRANCA '31', 0 for any other two-digit code (all-digit
+  values zero-padded to two characters, so ' 31' is 31 and '1' is 01), missing if blank, not all digits or longer;
+  `dias` DIAS_PERM as a number, missing unless finite and >= 0, not trimmed; `morte_ou_transferencia` (Check 5) 100
+  if either part is 100, 0 if both are 0, else missing. The plan's test list said the joint outcome is missing "if
+  either part is"; the ruling differs only for an admission with one part 100 and the other invalid, which the ruling
+  keeps (as 100). `11_desfechos.csv` also counts, as information, MORTE 1 with COBRANCA outside 41-43 (the death
+  codes; this includes an invalid COBRANCA) and COBRANCA 41-43 with MORTE 0; MORTE stays the registered definition.
+- **Join** by `id_aih` as int64: a value that is not 1-18 digits, an id repeated in the outcome files (within or
+  across years) or in a sample file, or a missing outcome file, stops the run. An admission of the sample with no
+  outcome row, or with an invalid value, is left out of that outcome only and counted: `perdidos` per estimate;
+  `11_desfechos.csv` per processing year of the files (rows, valid, invalid) and per sample file and year of
+  admission (admissions, valid, invalid, without an outcome row).
+- **Estimates**: for each entry of `especificacoes.estimativas` and exactly its registered cells, the rows of
+  `especificacoes.seleciona`; path 2 `05_estimadores.iv`, path 1 `05_estimadores.ajuste`, clustered by residence
+  municipality. One row per type (three, two in `c8_dois_tipos`). `f_sw` (path 2): the Wald-form conditional F of
+  the row's type, once per entry and sample, on the cell's rows before the outcome's missing rows are dropped (the
+  first-stage sample: on the synthetic sample it equals `07_primeiro_estagio`'s F for principal, com_covid,
+  regiao_saude_ano and principal_2tipos; with no missing outcome it is also the F of the estimation sample);
+  `nota` 'F abaixo de 10' where it is below 10 (PAP Section 9). `media_publico`: mean outcome of the cell's admissions
+  in public hospitals (`tipo` publico, also in the two-type design, where OSS joins the reference) with a valid
+  outcome, before the estimator drops rows with a missing value or singletons (none in the main IV sample, PAP
+  Section 4).
+- **Holm** within each family of `especificacoes.familias()`; a member whose estimate failed enters with p = 1 (the
+  family keeps its size) and its `nota` says so. **WRE** (`wre.wre`, B = 9,999, seed `wre.SEMENTE`) on the two
+  primary rows only, from one `comum.prepara(..., com_codigos=True)`; its t equals the row's clustered t (test).
+  `p_wre` is 0 when t lies outside the range of the B bootstrap t*. Whether the WRE p and the clustered p of a
+  primary contrast fall on different sides of its Holm threshold (PAP Section 8) is read from the file at Task 9.
+- **Failures**: any error of a cell (a variant sample with no OSS hospital, collinear instruments) gives its rows
+  with empty estimates and the message in `nota`, and the run goes on; a MemoryError stops the run (it would not be
+  retried by a rerun if recorded).
+- **Parts**: one per (entry, sample), the WRE (`wre__B<B>.csv`) and the outcome counts, in
+  `data/derived/estimacao_partes/<run>/`, `<run>` the fingerprint of the code, `results/10_margem.csv`, the sample
+  files and the outcome files (`06_amostra.pasta_partes`); a rerun skips them and reads no file it does not need.
+- **Memory**: the estimators need about 350 bytes per row of an estimate (`comum.prepara` and `mqo2e`) on top of
+  what the script holds. A first version, which copied each cell's rows into a new frame, peaked at 1,933 MB on a
+  synthetic sample of 2 million admissions (about 8.6 GB extrapolated to the real one). The script now holds each
+  sample file once as a dict of arrays (codes int16 where they fit), gives the estimators a frame that shares those
+  arrays, with the residence municipality masked (missing) outside the cell, so that `comum.prepara` keeps exactly
+  the cell's rows (estimates, F and counts identical to those on a copy of the rows: test), drops the columns no
+  later task uses, does the tasks of a sample from the fewest rows to the most, and the main sample last, releasing
+  the outcomes after its join.
+- **Synthetic runs** (scratch script, not committed: the toy world of `05_estimadores` with 5,566 municipalities, 27
+  states, 2015-2025, the 15 three-character diagnoses, every sample variant a copy of the main sample; B = 9,999; this
+  cloud machine, 2 CPUs): 1 million admissions, 222 s, peak 735 MB; 2 million, 366 s, peak 1,188 MB. The WRE takes
+  about 43 s per type, whatever the size. Linear in the admissions, the real population (9.83 million; 10.37 million
+  in the elective variant) would take about 4.7 GB at the peak (c1, all years, and the elective variant) and about 25
+  minutes, plus the hashing and reading of the real files.
+- Not run on real data. Task 9 runs it once, after the author's go-ahead.
