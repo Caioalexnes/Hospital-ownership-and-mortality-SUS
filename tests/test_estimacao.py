@@ -1,11 +1,15 @@
 """Tests of code/11_estimacao.py: outcomes, the one-to-one join, Holm, failed cells and the registered estimates end to
 end, on synthetic files only (no real outcome exists in this repository; every desfechos file below is written in a
 temporary directory)."""
+import contextlib
 import glob
 import importlib
+import io
 import os
 import re
 import shutil
+import subprocess
+import sys
 
 import numpy as np
 import pandas as pd
@@ -277,14 +281,16 @@ def rodada(tmp_path_factory):
         lidos.append(str(caminho))
         return ler(caminho, *args, **kw)
     pd.read_csv = espia
+    log = io.StringIO()
     try:
-        assert M.main(['--raiz', raiz, '--b-wre', str(B_TESTE)]) == 0
+        with contextlib.redirect_stdout(log):
+            assert M.main(['--raiz', raiz, '--b-wre', str(B_TESTE)]) == 0
     finally:
         pd.read_csv = ler
     est = pd.read_csv(os.path.join(raiz, M.SAIDA))
     desf = pd.read_csv(os.path.join(raiz, M.SAIDA_DESFECHOS))
     return {'raiz': raiz, 'am': am, 'por_ano': por_ano, 'sem_linha': sem_linha, 'est': est, 'desf': desf,
-            'base': esperado(am, por_ano), 'lidos': lidos}
+            'base': esperado(am, por_ano), 'lidos': lidos, 'log': log.getvalue()}
 
 
 def _linha(est, caminho, esp, desf, amostra, contraste):
@@ -538,9 +544,82 @@ def test_resume_and_margin_required(rodada, tmp_path, monkeypatch):
     chamadas.clear()
     assert M.main(['--raiz', raiz, '--b-wre', '49']) == 0
     assert chamadas == ['wre', 'wre']
+    # a bootstrap part whose t is not the estimate's coef/ep (another sample) stops the run
+    wre = os.path.join(pasta[0], 'wre__B49.csv')
+    w = pd.read_csv(wre)
+    w.loc[0, 't'] *= 1 + 1e-5
+    w.to_csv(wre, index=False)
+    with pytest.raises(RuntimeError, match='did not run on the sample of the registered estimate'):
+        M.main(['--raiz', raiz, '--b-wre', '49'])
 
     os.remove(os.path.join(raiz, M.MARGEM))
     lidos.clear()
     with pytest.raises(FileNotFoundError, match='Check 12'):
         M.main(['--raiz', raiz])
     assert not [x for x in lidos if SELADO.fullmatch(x)]
+
+
+def test_missing_outcome_rows_warned(rodada, capsys):
+    """Admissions of a sample with no outcome row (base and desfechos have the same rows, so a staging error) are
+    warned about, by sample file and count, after the join and at the end of the run; the run goes on and the count
+    is in 11_desfechos.csv. With every row present there is no warning."""
+    log = rodada['log']
+    for g in ['amostra'] + ['amostra_' + r for r in ROTULOS]:
+        assert log.count('WARNING: %s: 5 admissions have no outcome row' % g) == 2, g
+    desf = rodada['desf']
+    assert (desf[(desf['fonte'] != 'desfechos') & (desf['desfecho'] == 'morte')].groupby('fonte')['sem_linha'].sum()
+            == 5).all()
+    assert M.avisa_sem_linha(desf[desf['fonte'] == 'desfechos']) == {}
+    assert M.avisa_sem_linha(desf.assign(sem_linha=desf['sem_linha'].where(desf['fonte'] == 'desfechos', 0))) == {}
+    assert 'WARNING' not in capsys.readouterr().out
+
+
+def test_wre_t_checked_against_estimate():
+    """The bootstrap t must be the estimate's coef/ep (to 1e-6 relative): equal passes, a failed bootstrap row is not
+    compared, a different t or a missing estimate stops the run."""
+    (cam, esp, y, am), tipos = M.primaria()
+    linhas = pd.DataFrame([dict(zip(M.CHAVE, (cam, esp, y, am, t)), coef=c, ep=0.5)
+                           for t, c in zip(tipos + ['oss'], (2.0, -0.3, 1.0))])
+    w = pd.DataFrame({'contraste': tipos, 't': [4.0, -0.6], 'p_wre': [0.01, 0.5], 'B': 99, 'nota': np.nan})
+    M.confere_wre(w, linhas)
+    M.confere_wre(w.assign(t=[4.0 * (1 + 5e-7), -0.6 + 5e-7]), linhas)
+    M.confere_wre(w.assign(t=[np.nan, -0.6]), linhas)
+    for t in ([4.0 * (1 + 2e-6), -0.6], [4.0, -0.6 + 2e-6]):
+        with pytest.raises(RuntimeError, match='did not run on the sample'):
+            M.confere_wre(w.assign(t=t), linhas)
+    with pytest.raises(RuntimeError, match='did not run on the sample'):
+        M.confere_wre(w, linhas.assign(coef=np.nan))
+
+
+def test_code_fingerprint(rodada, tmp_path, monkeypatch):
+    """The parts' fingerprint covers every file of code/ that importing the script loads (checked in a fresh
+    process), and a change in one of them (04_distancias.py, which defines the two-type design) makes a new run
+    folder: every part is computed again."""
+    codigo = os.path.dirname(M.__file__)
+    prog = ('import importlib, os, sys; sys.path.insert(0, %r); importlib.import_module("11_estimacao"); '
+            'print("\\n".join(sorted(os.path.basename(m.__file__) for m in list(sys.modules.values()) '
+            'if getattr(m, "__file__", None) and os.path.dirname(os.path.abspath(m.__file__)) == %r)))'
+            % (codigo, codigo))
+    carregados = subprocess.run([sys.executable, '-c', prog], capture_output=True, text=True, check=True)
+    assert carregados.stdout.split() == sorted(os.path.basename(c) for c in M.CODIGO)
+    assert '04_distancias.py' in carregados.stdout.split()
+
+    copia = tmp_path / 'code'
+    copia.mkdir()
+    for c in M.CODIGO:
+        shutil.copyfile(c, copia / os.path.basename(c))
+    monkeypatch.setattr(M, 'CODIGO', [str(copia / os.path.basename(c)) for c in M.CODIGO])
+    raiz = str(tmp_path / 'r')
+    shutil.copytree(rodada['raiz'], raiz)
+    antes = glob.glob(os.path.join(raiz, M.PARTES, '*'))
+    chamadas = []
+    iv = E.iv
+    monkeypatch.setattr(M.E, 'iv', lambda *a, **k: chamadas.append(1) or iv(*a, **k))
+    assert M.main(['--raiz', raiz, '--b-wre', str(B_TESTE)]) == 0       # same names and contents: same folder
+    assert chamadas == [] and glob.glob(os.path.join(raiz, M.PARTES, '*')) == antes
+    with open(copia / '04_distancias.py', 'a', encoding='utf-8') as f:
+        f.write('\n# changed\n')
+    assert M.main(['--raiz', raiz, '--b-wre', str(B_TESTE)]) == 0
+    depois = glob.glob(os.path.join(raiz, M.PARTES, '*'))
+    assert len(depois) == 1 and depois != antes and len(chamadas) == sum(
+        len(e['celulas']) for e in S.estimativas(('ic',)) if e['caminho'] != 'ajuste')       # every path 2 cell

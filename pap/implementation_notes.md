@@ -1140,8 +1140,9 @@ exists in this repository.
   with empty estimates and the message in `nota`, and the run goes on; a MemoryError stops the run (it would not be
   retried by a rerun if recorded).
 - **Parts**: one per (entry, sample), the WRE (`wre__B<B>.csv`) and the outcome counts, in
-  `data/derived/estimacao_partes/<run>/`, `<run>` the fingerprint of the code, `results/10_margem.csv`, the sample
-  files and the outcome files (`06_amostra.pasta_partes`); a rerun skips them and reads no file it does not need.
+  `data/derived/estimacao_partes/<run>/`, `<run>` the fingerprint of the code (every file of `code/` the script
+  imports, `CODIGO`), `results/10_margem.csv`, the sample files and the outcome files (`06_amostra.pasta_partes`); a
+  rerun skips them and reads no file it does not need.
 - **Memory**: the estimators need about 350 bytes per row of an estimate (`comum.prepara` and `mqo2e`) on top of
   what the script holds. A first version, which copied each cell's rows into a new frame, peaked at 1,933 MB on a
   synthetic sample of 2 million admissions (about 8.6 GB extrapolated to the real one). The script now holds each
@@ -1156,4 +1157,21 @@ exists in this repository.
   about 43 s per type, whatever the size. Linear in the admissions, the real population (9.83 million; 10.37 million
   in the elective variant) would take about 4.7 GB at the peak (c1, all years, and the elective variant) and about 25
   minutes, plus the hashing and reading of the real files.
+- Review fixes (03/12/2026, before any run; review of the entry above, Minor findings M2-M4, controller's ruling):
+  - the run stops (RuntimeError) unless the WRE t of each primary contrast equals the row's coef/ep to 1e-6 relative
+    (absolute below |t| = 1), checked before the bootstrap part is written and again when the results are assembled:
+    the two are the clustered 2SLS t of the same sample by different routes, so a difference would mean the bootstrap
+    ran on another sample than the registered estimate (on the synthetic files they agree to about 1e-10);
+  - the fingerprint covers all 13 files of `code/` that importing the script loads (`00_download.py`, `01_sih.py`,
+    `02_hospitais.py`, `04_distancias.py`, `05_estimadores.py`, `06_amostra.py`, `07_primeiro_estagio.py`,
+    `08_poder.py`, `11_estimacao.py`, `comum.py`, `dbc.py`, `especificacoes.py`, `wre.py`); the first version left out
+    `00_download.py` (the processing years of the outcome files), `02_hospitais.py`, `04_distancias.py` (the types of
+    the two-type design of c8) and `dbc.py`. A test checks the list against a fresh import and that a change in
+    `04_distancias.py` makes a new run folder;
+  - an admission of a sample with no outcome row (base and desfechos files have the same rows, so a staging or
+    pipeline error) prints a WARNING naming the sample file and the count, after its join and again at the end; the
+    run goes on and the count is `sem_linha` in `11_desfechos.csv`. At Task 9, `sem_linha` must be 0 in every
+    sample row of `11_desfechos.csv` before the results are committed.
+  - Unchanged (M1): `media_publico` is taken before the estimator's own drops of rows with a missing value and
+    singletons (a difference of at most about 0.001 points on the real samples, by the review's count).
 - Not run on real data. Task 9 runs it once, after the author's go-ahead.

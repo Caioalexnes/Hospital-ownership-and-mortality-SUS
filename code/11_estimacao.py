@@ -28,7 +28,9 @@ that outcome's) and counted.
 Join. The outcome files are joined to each sample by id_aih as int64 (13 digits; a value that is not 1-18 digits
 stops the run). The join is one to one: an id_aih repeated in the outcome files (within a file or across years), or
 in a sample file, stops the run; an admission of the sample with no outcome row is counted (sem_linha) and its
-outcomes are missing.
+outcomes are missing. base_<ano> and desfechos_<ano> have the same rows (01_sih.py), so such an admission means a
+staging or pipeline error: the run prints a WARNING naming the sample file and the count (after its join and again at
+the end) and goes on; the count is in 11_desfechos.csv (sem_linha).
 
 Estimates. For each entry of especificacoes.estimativas (with the flagged conditions) and each of its registered
 cells (entrada['celulas'], exactly those), the rows of the cell are especificacoes.seleciona's (years, IV sample
@@ -43,8 +45,9 @@ Holm (holm, familias_holm): within each family of especificacoes.familias at a f
 is missing (a failed estimate) counts as p = 1, so the family keeps its size, and its row says so. Wild bootstrap:
 wre.wre (B = --b-wre, 9,999 by default as PAP Section 8; seed wre.SEMENTE) on the two members of the family
 primaria (principal, morte, pooled; nonprofit and for-profit), from one comum.prepara(..., com_codigos=True), j the
-column of the type. A failure in one cell (for instance a variant sample with no OSS hospital, or collinear
-instruments) is recorded in its rows (nota, estimates empty) and the run goes on; MemoryError is not caught (it is
+column of the type; its t must equal the registered row's coef/ep (to TOL_T, relative), else the run stops
+(confere_wre: the bootstrap would have run on another sample than the estimate). A failure in one cell (for
+instance a variant sample with no OSS hospital, or collinear instruments) is recorded in its rows (nota, estimates empty) and the run goes on; MemoryError is not caught (it is
 the machine's, not the cell's, and a recorded failure would not be retried by a rerun).
 
 Writes
@@ -94,9 +97,9 @@ Parts (it runs in the cloud with nohup and a log): each (entry, sample) is writt
 data/derived/estimacao_partes/<run>/<caminho>__<especificacao>__<amostra>.csv, the bootstrap to wre__B<B>.csv and
 the outcome counts to desfechos__arquivos.csv and desfechos__<amostra_arquivo>.csv; a rerun skips the parts written
 (and reads no sample file whose parts are all written, and no outcome file if every part is written), and the
-results are assembled from the parts at the end. <run> is the start of the SHA-256 of the code, results/10_margem.csv,
-the sample files and the outcome files (06_amostra.pasta_partes): a part made from other code or inputs is never
-reused.
+results are assembled from the parts at the end. <run> is the start of the SHA-256 of the code (CODIGO: every file of
+code/ the script imports), results/10_margem.csv, the sample files and the outcome files (06_amostra.pasta_partes): a
+part made from other code or inputs is never reused.
 
 Usage (repository root): python code/11_estimacao.py [--raiz DIR] [--b-wre 9999]
 """
@@ -128,9 +131,13 @@ MARGEM = 'results/10_margem.csv'
 ARQ_DESFECHOS = 'data/derived/sih/desfechos_%d.csv.gz'
 ARQ_AMOSTRA = 'data/derived/%s.csv.gz'
 PARTES = 'data/derived/estimacao_partes'
-CODIGO = [os.path.join(AQUI, f) for f in ('11_estimacao.py', 'especificacoes.py', '05_estimadores.py', 'comum.py',
-                                           'wre.py', '06_amostra.py', '07_primeiro_estagio.py', '08_poder.py',
-                                           '01_sih.py')]
+# every file of code/ that importing this script loads (tests/test_estimacao.py checks the list in a fresh process):
+# a change in any of them (for instance 04_distancias.TIPOS2, the types of the two-type design) makes a new run folder
+CODIGO = [os.path.join(AQUI, f) for f in ('00_download.py', '01_sih.py', '02_hospitais.py', '04_distancias.py',
+                                           '05_estimadores.py', '06_amostra.py', '07_primeiro_estagio.py',
+                                           '08_poder.py', '11_estimacao.py', 'comum.py', 'dbc.py',
+                                           'especificacoes.py', 'wre.py')]
+TOL_T = 1e-6                     # WRE t against the registered estimate's coef/ep (relative; absolute below |t| = 1)
 ANOS_DESFECHOS = list(sih.ANOS_ARQUIVOS)              # processing years of the outcome files, 2015-2026
 CAMPOS_DESFECHO = ['id_aih', 'morte', 'cobranca', 'dias_perm']
 DESFECHOS = ('morte', 'transferencia', 'dias', 'morte_ou_transferencia')
@@ -556,6 +563,38 @@ def primaria():
     return celulas.pop(), [m[4] for m in membros]
 
 
+def confere_wre(w, linhas):
+    """Stops the run (RuntimeError) unless the t of each bootstrap row of `w` (WRE_COLS) equals coef/ep of the row of
+    its contrast among `linhas` (rows of the estimates, with CHAVE) in the primary cell, to TOL_T relative (absolute
+    when |coef/ep| < 1). Both are the clustered 2SLS t of the same sample, computed by different routes (wre's cluster
+    sums with the fixed-effect correction; comum.mqo2e): a difference means the bootstrap ran on another sample than
+    the registered estimate. A bootstrap row that failed (t missing; its error is in its nota) is not compared."""
+    (cam, esp, y, am), _ = primaria()
+    for _, r in w.iterrows():
+        if not np.isfinite(r['t']):
+            continue
+        o = linhas[(linhas['caminho'] == cam) & (linhas['especificacao'] == esp) & (linhas['desfecho'] == y)
+                   & (linhas['amostra'] == am) & (linhas['contraste'] == r['contraste'])]
+        t = float(o['coef'].iloc[0] / o['ep'].iloc[0]) if len(o) == 1 else np.nan
+        if not (np.isfinite(t) and abs(r['t'] - t) <= TOL_T * max(1.0, abs(t))):
+            raise RuntimeError('the WRE t of %s %s %s %s, %s, is %r, but the estimate has coef/ep %r: the bootstrap '
+                               'did not run on the sample of the registered estimate' % (cam, esp, y, am,
+                                                                                        r['contraste'], r['t'], t))
+
+
+def avisa_sem_linha(contas):
+    """Prints a WARNING for each sample file of the counts `contas` (rows of 11_desfechos.csv) with admissions that
+    have no outcome row; returns {sample file: count}."""
+    m = contas[(contas['fonte'] != 'desfechos') & (contas['desfecho'] == 'morte')]
+    soma = m.groupby('fonte', sort=False)['sem_linha'].sum()
+    soma = {f: int(n) for f, n in soma.items() if n > 0}
+    for f, n in soma.items():
+        print('WARNING: %s: %d admissions have no outcome row; base and desfechos files have the same rows, so '
+              'check the staged outcome files (these admissions are left out of every estimate; sem_linha in %s)'
+              % (f, n, SAIDA_DESFECHOS), flush=True)
+    return soma
+
+
 def estima_wre(d, entrada, B, erro=None):
     """The wild bootstrap rows (WRE_COLS) of the primary contrasts, on the cell's frame d: one comum.prepara with the
     fixed-effect codes, then wre.wre for the column of each primary type (seed wre.SEMENTE)."""
@@ -647,6 +686,7 @@ def monta(pasta, entradas, B):
     tab['p_wre'] = np.nan
     (cam, esp, y, am), _ = primaria()
     w = pd.read_csv(parte_wre(pasta, B), dtype={'nota': object})
+    confere_wre(w, tab)
     for _, r in w.iterrows():
         i = np.flatnonzero((tab['caminho'] == cam) & (tab['especificacao'] == esp) & (tab['desfecho'] == y)
                            & (tab['amostra'] == am) & (tab['contraste'] == r['contraste']))[0]
@@ -742,6 +782,7 @@ def principal(raiz=RAIZ, b_wre=WRE.B_PADRAO):
         sem = contas.loc[contas['desfecho'] == 'morte', ['linhas', 'invalidos', 'sem_linha']].sum()
         print('%s: %d admissions, death invalid %d, without an outcome row %d (%.0f s)'
               % (g, sem['linhas'], sem['invalidos'], sem['sem_linha'], time.time() - t0), flush=True)
+        avisa_sem_linha(contas)
         tarefas = _ordena(f, pendentes[g])
         for i, (e, a, ys, faz, faz_wre) in enumerate(tarefas):
             t0 = time.time()
@@ -763,6 +804,7 @@ def principal(raiz=RAIZ, b_wre=WRE.B_PADRAO):
             if faz_wre:
                 t1 = time.time()
                 w = estima_wre(d, e, b_wre, erro)
+                confere_wre(w, r if faz else pd.read_csv(parte(pasta, e, a), dtype={'nota': object}))
                 _grava(w, parte_wre(pasta, b_wre))
                 print('%s: WRE, B %d: %s (%.0f s)' % (nome, b_wre, ', '.join(
                     '%s t %.3f p %.4f' % (r_['contraste'], r_['t'], r_['p_wre']) for _, r_ in w.iterrows()),
@@ -778,6 +820,7 @@ def principal(raiz=RAIZ, b_wre=WRE.B_PADRAO):
     contas = pd.concat([pd.read_csv(parte_desfechos(pasta, g)) for g in ['arquivos'] + list(grupos)],
                        ignore_index=True)
     _grava(contas.reindex(columns=DESFECHOS_COLS), os.path.join(raiz, SAIDA_DESFECHOS))
+    avisa_sem_linha(contas)
     prim = tab[tab['familia'] == 'primaria']
     with pd.option_context('display.width', 200, 'display.max_columns', 20):
         print('primary contrasts:\n    ' + prim[['contraste', 'coef', 'ep', 'p', 'p_holm', 'p_wre', 'f_sw', 'n',
