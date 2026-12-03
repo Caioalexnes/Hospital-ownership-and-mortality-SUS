@@ -1249,3 +1249,30 @@ author's go-ahead. Tests (`tests/test_recursos_sih.py`) use synthetic DBF files 
   cut call; a missing file and `--ufs`/`--anos`; the fingerprint. Run on Python 3.13 / pandas 3.0.5 and Python 3.11 /
   pandas 2.3.3, with `-W error`.
 - Not run on real data. Task 9 runs it after the author's go-ahead.
+
+## 03/12/2026: resource comparison by hospital type (`code/13_recursos.py`; PAP Section 10; tested on synthetic files only)
+
+Written before any outcome is read (Phase 2 plan, Task 8). It reads outputs of earlier scripts only
+(`recursos.csv.gz`, `recursos_sih.csv.gz`, `hospitais_mes.csv.gz`, `amostra.csv.gz`), so it runs once Task 7's output
+exists. Descriptive: no test is registered, and the code treats the numbers the same way.
+
+- **Measures** per hospital-year: SUS-attributed hours of each category (`horas_hosp_<categoria>` x `fatia_sus`; only
+  the hospital hours are used) per 1,000 SUS admissions and per 1,000 survivors (`internacoes - obitos`); SUS beds the
+  same two ways; `ocupacao` = `dias` / (`leitos_sus` x days of the year, 366 in leap years); `valor_medio` = `valor` /
+  `internacoes`. A zero denominator gives NaN, and the run prints the count per measure.
+- **Sample**: main years (2015-2019, 2022-2025), `leitos_sus` > 0, `internacoes` > 0, a defined type
+  (`04_distancias.tipo_no_ano`, the type of most months) and at least one four-condition admission in
+  `amostra.csv.gz`. Case mix from those admissions: share of iam, avc and ic (pneumonia omitted: the four shares sum to
+  1 and the state x year effects absorb the constant), mean age, share of women, mean `charlson_pre`.
+- **Regression** per measure: WLS on the three type dummies (public the reference) and the case mix, absorbed
+  `uf` x year effects (`uf` of `recursos.csv.gz`), weights `internacoes`, clustered by hospital (`comum.regressao`);
+  p and se from t with G-1 degrees of freedom (`05_estimadores._tabela`). Rows with a NaN measure leave that measure's
+  regression. A type dummy absorbed or collinear gives NaN coefficient, se and p, not a failure.
+- **Check**: the same regression with `fatia_sus` >= 0.9 (`amostra` `sus90`, against `todos`).
+- **Output** `results/13_recursos.csv`: `medida, amostra, termo, coef, ep, p, n_hospital_anos, hospitais`. Besides the
+  three type terms, one row per type with `termo` = `media_<tipo>`: the unadjusted mean of the measure weighted by
+  admissions in `coef`, the other statistics NaN.
+- Tests (`tests/test_recursos_analise.py`): hours apportioned (60% of 100 h per 1,000 admissions = 60), per survivor,
+  occupancy (leap year), zero denominators counted, sample rules, the coefficients against WLS with dummies, the
+  clusters and p, weighted means by hand, the 90% check and the output file.
+- Not run on real data.

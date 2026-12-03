@@ -67,5 +67,8 @@ rename temporary files over finished ones and remove temporary files.
 12. **SUS admissions, deaths, patient-days and value paid per hospital** (`code/12_recursos_sih.py`; it reads
    `MORTE`, `DIAS_PERM` and `VAL_TOT`), on the author's computer, only after the author's go-ahead (Phase 2 plan,
    Task 9), repeated as the scripts of steps 2-3: one part per RD file, then `data/derived/sih/recursos_sih.csv.gz`.
+13. **Resource comparison by hospital type** (`code/13_recursos.py`; PAP Section 10, descriptive, no test), after steps 10
+   and 12: reads `data/derived/recursos.csv.gz`, `data/derived/sih/recursos_sih.csv.gz`, `hospitais_mes.csv.gz` and
+   `amostra.csv.gz` (never raw files) and writes `results/13_recursos.csv`.
 
 `code/05_estimadores.py` (the estimators on simulated outcomes) reads no data and can run anywhere.
