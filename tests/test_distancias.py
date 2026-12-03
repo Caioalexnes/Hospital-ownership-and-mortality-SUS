@@ -218,3 +218,35 @@ def test_distancias_variante_file(tmp_path, capsys):
         dis.principal(str(tmp_path), minimo=6, variante='sem_duvida')
     with pytest.raises(ValueError):
         dis.principal(str(tmp_path), variante='so_termos')
+
+
+def test_distancias_so_contratos_blank_natjur(tmp_path, capsys):
+    """Under so_contratos a hospital under a termo de colaboracao takes its CNES type (tipo_hospital of nat_jur) and
+    stays a candidate, even when another row of hospitais_mes.csv.gz has a blank nat_jur (where the NATUREZA fallback
+    applied): nat_jur is read as text, so '1023' is never read as the number 1023.0, which is not a valid code."""
+    der = tmp_path / 'data' / 'derived'
+    (der / 'sih').mkdir(parents=True)
+    pd.DataFrame([('000000%d' % i, 2018, 'iam', 30) for i in range(1, 6)],
+                 columns=['cnes', 'ano', 'condicao', 'n']).to_csv(der / 'sih' / 'volume_hospital.csv.gz', index=False,
+                                                                  compression='gzip')
+    h = hosp([('0000001', 'oss', 'AA', '000001', 0.0, 1.0), ('0000002', 'publico', 'AA', '000001', 0.0, 3.0),
+              ('0000003', 'oss', 'AA', '000001', 0.0, 2.0), ('0000004', 'lucrativo', 'AA', '000001', 0.0, 4.0),
+              ('0000005', 'publico', 'AA', '000001', 0.0, 5.0)], meses=['2018%02d' % m for m in range(1, 13)])
+    h['nat_jur'] = h['cnes'].map({'0000001': '1023', '0000002': '1023', '0000003': '3069', '0000004': '2062',
+                                  '0000005': ''})                          # hospital 5: type from NATUREZA
+    h['oss_instrumento'] = np.where(h['tipo'] == 'oss', 'termo_colaboracao', '')
+    h['oss_continuo'] = np.where(h['tipo'] == 'oss', 'S', 'N')
+    h['oss_duvida'] = 'N'
+    h.to_csv(der / 'hospitais_mes.csv.gz', index=False, compression='gzip')
+    mun([('000001', 'AA', 0.0, 0.0)]).to_csv(der / 'municipios.csv.gz', index=False, compression='gzip')
+    um = dis.haversine_km(0, 0, 0, 1)
+    capsys.readouterr()
+    destino = dis.principal(str(tmp_path), variante='so_contratos')
+    txt = capsys.readouterr().out
+    assert 'OSS variant so_contratos: 24 hospital-months (2 hospitals) change type' in txt
+    assert 'tipo indefinido 0' in txt
+    r = pd.read_csv(destino)
+    r = r[(r['ano'] == 2018) & (r['condicao'] == 'iam')].iloc[0]
+    assert r['d_publico'] == pytest.approx(um, rel=1e-5)               # termo hospital 1: public (NAT_JUR 1023)
+    assert r['d_filantropico'] == pytest.approx(2 * um, rel=1e-5)      # termo hospital 3: nonprofit (NAT_JUR 3069)
+    assert np.isnan(r['d_oss'])

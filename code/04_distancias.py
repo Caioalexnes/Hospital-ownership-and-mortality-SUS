@@ -229,7 +229,9 @@ def arquivo_saida(minimo=MINIMO, variante='principal'):
 def principal(raiz=RAIZ, minimo=MINIMO, variante='principal'):
     saida = arquivo_saida(minimo, variante)
     volume, fora = le_volume(os.path.join(raiz, ARQ_VOLUME))
-    hosp_mes = pd.read_csv(os.path.join(raiz, ARQ_HOSPITAIS), dtype={'cnes': str, 'competencia': str, 'munic': str},
+    # nat_jur as text: one blank code would otherwise make the column numeric ('1023' read as 1023.0, not a valid code)
+    hosp_mes = pd.read_csv(os.path.join(raiz, ARQ_HOSPITAIS),
+                           dtype={'cnes': str, 'competencia': str, 'munic': str, 'nat_jur': str},
                            keep_default_na=False, na_values=[''])
     mun = pd.read_csv(os.path.join(raiz, ARQ_MUNICIPIOS), dtype={'munic': str})
     rel = {}

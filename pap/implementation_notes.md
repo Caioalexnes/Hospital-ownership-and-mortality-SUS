@@ -939,9 +939,11 @@ with new options, never by copies of them.
 - **Types under the OSS definitions** (`02_hospitais.VARIANTES`, `tipo_variante`), from the columns of
   `hospitais_mes.csv.gz` (controller's rulings of 03/12/2026): `principal` keeps `tipo` (strict windows);
   `so_contratos` (a) gives a month whose `oss_instrumento` is `termo_colaboracao` the CNES type
-  `tipo_hospital(nat_jur, oss=False)`, from `nat_jur` as written (the file does not keep `NATUREZA`, so a termo month
-  with a blank or invalid NAT_JUR would become `indefinido`; NATUREZA is blank from 2016, before the termos, and the
-  runs print the hospital-months that change type, before and after, so such a month would show); `sem_duvida` (b)
+  `tipo_hospital(nat_jur, oss=False)`, from `nat_jur` as written, read as text by both 04 and 06 (the file does not
+  keep `NATUREZA`; NATUREZA is blank from 2016, before the termos). The runs print the hospital-months that change
+  type, before and after: under so_contratos a termo month should move from `oss` to `publico` or `filantropico`, and
+  a line `oss -> indefinido` is not expected; it is a fault to find before the run is used, not a rare case to
+  accept; `sem_duvida` (b)
   makes every month with `oss_duvida` S `indefinido` (under the strict rule these months are not OSS, so the check
   removes the ambiguous months); `continuo` (c) makes every month with `oss_continuo` S `oss`, whatever its strict
   type. Each check reads only its own flag: a month after an end known only from evidence is both continuous and
@@ -978,3 +980,9 @@ with new options, never by copies of them.
   as they were and read no sealed file).
 - Not run on real data: the controller runs 04 and 06 with each option after review and records the exclusion counts
   and sample sizes here.
+- Review fix (03/12/2026, before any run): 04 read `hospitais_mes` without forcing `nat_jur` to text. One blank
+  `nat_jur` in the file (written where the NATUREZA fallback applied) makes pandas read the column as numbers, so
+  `1023` became `1023.0`, not a valid code, and under so_contratos every termo month became `indefinido` in the
+  distances (its hospital no candidate) while 06, which reads text, gave the same months their CNES type. 04 now
+  reads `nat_jur` as text (the main outputs do not use it and are unchanged); test
+  `test_distancias_so_contratos_blank_natjur`.
