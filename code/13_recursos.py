@@ -22,8 +22,12 @@ hours of a category are horas_hosp_<categoria> x fatia_sus. Then
   valor_medio                             valor / internacoes.
 A measure whose denominator is 0 is NaN; the run prints how many hospital-years of the sample each measure loses.
 
-Sample (base): hospital-years of the main years (2015-2019 and 2022-2025) with leitos_sus > 0, internacoes > 0, a
-defined type (not 'indefinido', not missing) and at least one four-condition admission in amostra.csv.gz. The case mix
+Sample (base): hospital-years of recursos.csv.gz in the main years (2015-2019 and 2022-2025) with leitos_exist > 0 (PAP:
+"hospitals with beds"; leitos_sus may be 0), a SIH row with internacoes > 0, a
+defined type (not 'indefinido', not missing), at least one four-condition admission in amostra.csv.gz and a uf. The
+losses of each step are printed and written to results/13_recursos_amostra.csv (passo, perdidos, restantes). Where
+leitos_sus is 0 the measures with it as denominator (beds per admission, occupancy) are NaN and counted; the attributed
+hours are 0 (fatia_sus = 0). The case mix
 (CASO_MIX) is the share of each condition (pneumonia is the omitted one: the four shares sum to 1 and the state x year
 effects absorb the constant), the mean age, the share of women (sexo 'F') and the mean charlson_pre.
 
@@ -120,28 +124,49 @@ def caso_misto(amostra):
     return out.reset_index()
 
 
+PASSOS_COLS = ['passo', 'perdidos', 'restantes']
+SAIDA_AMOSTRA = 'results/13_recursos_amostra.csv'
+
+
 def base(raiz=RAIZ):
-    """The hospital-years of the sample (see the module docstring), with the type, its dummies tipo_<tipo>, uf_ano, the
-    case mix and the inputs of the measures; every measure is computed by medidas."""
+    """The hospital-years of the sample (see the module docstring) and the losses of each step. Returns (b, passos):
+    b has the type, its dummies tipo_<tipo>, uf_ano, the case mix and the inputs of the measures, and every measure
+    (medidas); passos is a DataFrame (PASSOS_COLS) that starts from the hospital-years of recursos.csv.gz in the main
+    years with leitos_exist > 0 and counts, in order, those lost for having no SIH row (sem_linha_sih), no admission
+    (internacoes_zero), no type (sem_tipo), an undefined type (tipo_indefinido), no four-condition admission
+    (sem_amostra) and a missing uf (sem_uf)."""
     rec = pd.read_csv(os.path.join(raiz, ARQ_RECURSOS), dtype={'cnes': str})
-    cols = ['cnes', 'ano', 'uf', 'leitos_sus', 'fatia_sus'] + ['horas_hosp_' + c for c in CATEGORIAS]
+    cols = ['cnes', 'ano', 'uf', 'leitos_exist', 'leitos_sus', 'fatia_sus'] + ['horas_hosp_' + c for c in CATEGORIAS]
     rec = rec[cols].copy()
     rec['cnes'] = rec['cnes'].map(H.cnes7)
+    d = rec[rec['ano'].isin(ANOS) & (rec['leitos_exist'] > 0)].reset_index(drop=True)
+    passos = [('inicio', 0, len(d))]
+
+    def passo(nome, ficam):
+        nonlocal d
+        passos.append((nome, int((~ficam).sum()), int(ficam.sum())))
+        d = d[ficam].reset_index(drop=True)
+
     sihr = pd.read_csv(os.path.join(raiz, ARQ_SIH), dtype={'cnes': str})
     sihr['cnes'] = sihr['cnes'].map(H.cnes7)
+    d = d.merge(sihr, on=['cnes', 'ano'], how='left', indicator='_sih')
+    passo('sem_linha_sih', d.pop('_sih') == 'both')
+    passo('internacoes_zero', d['internacoes'] > 0)
     hm = pd.read_csv(os.path.join(raiz, A.ARQ_HOSPITAIS), dtype={'cnes': str, 'competencia': str, 'munic': str},
                      keep_default_na=False, na_values=[''])
     hm['cnes'] = hm['cnes'].map(H.cnes7)
     tipo = D.tipo_no_ano(hm)[['cnes', 'ano', 'tipo']]
+    d = d.merge(tipo, on=['cnes', 'ano'], how='left')
+    passo('sem_tipo', d['tipo'].notna())
+    passo('tipo_indefinido', d['tipo'].isin(TIPOS))
     am = A.le_amostra(os.path.join(raiz, A.SAIDA), colunas=['cnes', 'ano', 'condicao', 'idade', 'sexo', 'charlson_pre'])
-    d = rec.merge(sihr, on=['cnes', 'ano'], how='inner').merge(tipo, on=['cnes', 'ano'], how='inner')
-    d = d.merge(caso_misto(am), on=['cnes', 'ano'], how='inner')
-    d = d[d['ano'].isin(ANOS) & (d['leitos_sus'] > 0) & (d['internacoes'] > 0) & d['tipo'].isin(TIPOS)]
-    d = d.dropna(subset=['uf']).reset_index(drop=True)
+    d = d.merge(caso_misto(am), on=['cnes', 'ano'], how='left')
+    passo('sem_amostra', d['n_amostra'].notna())
+    passo('sem_uf', d['uf'].notna())
     d['uf_ano'] = d['uf'].astype(str) + '_' + d['ano'].astype(str)
     for t in ENDOGENOS:
         d['tipo_' + t] = (d['tipo'] == t).astype(int)
-    return medidas(d)
+    return medidas(d), pd.DataFrame(passos, columns=PASSOS_COLS)
 
 
 def _media(d, medida, amostra):
@@ -177,7 +202,8 @@ def analise(b):
 
 
 def principal(raiz=RAIZ):
-    b = base(raiz)
+    b, passos = base(raiz)
+    print(passos.to_string(index=False))
     print('hospital-years in the sample: %d (%d hospitals); with fatia_sus >= %.1f: %d'
           % (len(b), b['cnes'].nunique(), FATIA_MIN, int((b['fatia_sus'] >= FATIA_MIN).sum())))
     print('hospital-years by type: %s' % b['tipo'].value_counts().to_dict())
@@ -187,6 +213,7 @@ def principal(raiz=RAIZ):
     destino = os.path.join(raiz, SAIDA)
     os.makedirs(os.path.dirname(destino), exist_ok=True)
     A.grava_atomico(lambda t: out.to_csv(t, index=False, float_format='%.10g'), destino)
+    A.grava_atomico(lambda t: passos.to_csv(t, index=False), os.path.join(raiz, SAIDA_AMOSTRA))
     print('written: %s (%d rows)' % (destino, len(out)))
     return out
 

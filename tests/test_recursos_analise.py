@@ -95,13 +95,13 @@ def _raiz(raiz, n=40, semente=3, fatia_baixa=()):
 
 def test_base_sample_and_covariates(tmp_path):
     tipo = _raiz(tmp_path)
-    b = R.base(str(tmp_path))
+    b, _ = R.base(str(tmp_path))
     assert set(b['ano']) == {2015, 2016, 2022}                            # COVID year out
     assert set(b['tipo']) == set(TIPOS)
     assert set(b['uf_ano']) == {'GO_2015', 'GO_2016', 'GO_2022', 'MG_2015', 'MG_2016', 'MG_2022'}
     assert np.allclose(b[['p_iam', 'p_avc', 'p_ic', 'p_pneumonia']].sum(axis=1), 1)
     assert b['cnes'].map(len).eq(7).all()
-    assert (b['internacoes'] > 0).all() and (b['leitos_sus'] > 0).all()
+    assert (b['internacoes'] > 0).all()
 
 
 def test_sample_drops_without_admissions_type_or_beds(tmp_path):
@@ -113,14 +113,14 @@ def test_sample_drops_without_admissions_type_or_beds(tmp_path):
     am = pd.read_csv(p / 'amostra.csv.gz', dtype={'cnes': str})
     am = am[~((am.cnes == '0001001') & (am.ano == 2016))]                 # no four-condition admission
     am.to_csv(p / 'amostra.csv.gz', index=False)
-    b = R.base(str(tmp_path))
+    b, _ = R.base(str(tmp_path))
     ch = set(zip(b.cnes, b.ano))
     assert ('0001000', 2015) not in ch and ('0001001', 2016) not in ch and ('0001000', 2016) in ch
 
 
 def test_regression_weights_and_clusters(tmp_path):
     _raiz(tmp_path)
-    b = R.base(str(tmp_path))
+    b, _ = R.base(str(tmp_path))
     out = R.regride(b, 'horas_medico_por_mil_internacoes', 'todos')
     t = out[out['termo'].isin(['filantropico', 'lucrativo', 'oss'])].set_index('termo')
     assert len(t) == 3
@@ -146,7 +146,7 @@ def test_regression_weights_and_clusters(tmp_path):
 
 def test_means_by_type_weighted(tmp_path):
     _raiz(tmp_path)
-    b = R.base(str(tmp_path))
+    b, _ = R.base(str(tmp_path))
     out = R.regride(b, 'valor_medio', 'todos')
     mu = out[out['termo'].str.startswith('media_')].set_index('termo')
     assert set(mu.index) == {'media_' + t for t in TIPOS}
@@ -160,7 +160,7 @@ def test_means_by_type_weighted(tmp_path):
 
 def test_check_sus90(tmp_path):
     _raiz(tmp_path, fatia_baixa=['0001000', '0001001'])
-    b = R.base(str(tmp_path))
+    b, _ = R.base(str(tmp_path))
     res = R.analise(b)
     assert set(res['amostra']) == {'todos', 'sus90'}
     n_todos = res[(res['amostra'] == 'todos') & (res['termo'] == 'lucrativo')
@@ -180,7 +180,43 @@ def R_singletons(b):
 def test_main_writes_output(tmp_path):
     _raiz(tmp_path)
     assert R.main(['--raiz', str(tmp_path)]) == 0
+    assert list(pd.read_csv(tmp_path / 'results' / '13_recursos_amostra.csv').columns) == R.PASSOS_COLS
     out = pd.read_csv(tmp_path / 'results' / '13_recursos.csv')
     assert list(out.columns) == R.SAIDA_COLS
     assert set(out['medida']) == set(R.MEDIDAS)
     assert len(out) == len(R.MEDIDAS) * 2 * (3 + 4)
+
+
+def test_losses_of_each_step_counted(tmp_path):
+    _raiz(tmp_path)
+    p = tmp_path / 'data' / 'derived'
+    rec = pd.read_csv(p / 'recursos.csv.gz', dtype={'cnes': str})
+    sihr = pd.read_csv(p / 'sih' / 'recursos_sih.csv.gz', dtype={'cnes': str})
+    hm = pd.read_csv(p / 'hospitais_mes.csv.gz', dtype={'cnes': str})
+    am = pd.read_csv(p / 'amostra.csv.gz', dtype={'cnes': str})
+    k = lambda c, a: (rec.cnes == c) & (rec.ano == a)
+    rec.loc[k('0001000', 2015), 'leitos_exist'] = 0                      # out before the steps (no beds)
+    rec.loc[k('0001001', 2015), 'leitos_sus'] = 0                        # stays: SUS beds are not the filter
+    rec.loc[k('0001001', 2015), 'fatia_sus'] = 0
+    rec.loc[k('0001002', 2015), 'uf'] = np.nan                           # sem_uf
+    sihr = sihr[~((sihr.cnes == '0001003') & (sihr.ano == 2015))]        # sem_linha_sih
+    sihr = sihr[~((sihr.cnes == '0001004') & (sihr.ano == 2015))]
+    sihr.loc[(sihr.cnes == '0001005') & (sihr.ano == 2015), 'internacoes'] = 0     # internacoes_zero
+    hm.loc[(hm.cnes == '0001006') & (hm.competencia // 100 == 2015), 'tipo'] = 'indefinido'   # tipo_indefinido
+    hm = hm[~((hm.cnes == '0001007') & (hm.competencia // 100 == 2015))]                       # sem_tipo
+    am = am[~((am.cnes == '0001008') & (am.ano == 2015))]                                      # sem_amostra
+    rec.to_csv(p / 'recursos.csv.gz', index=False)
+    sihr.to_csv(p / 'sih' / 'recursos_sih.csv.gz', index=False)
+    hm.to_csv(p / 'hospitais_mes.csv.gz', index=False)
+    am.to_csv(p / 'amostra.csv.gz', index=False)
+    b, passos = R.base(str(tmp_path))
+    q = passos.set_index('passo')
+    assert q.loc['inicio', 'restantes'] == 40 * 3 - 1
+    assert q['perdidos'].to_dict() == {'inicio': 0, 'sem_linha_sih': 2, 'internacoes_zero': 1, 'sem_tipo': 1,
+                                       'tipo_indefinido': 1, 'sem_amostra': 1, 'sem_uf': 1}
+    assert q.loc['sem_uf', 'restantes'] == len(b) == 40 * 3 - 1 - 7
+    assert q['restantes'].iloc[1:].is_monotonic_decreasing
+    r = b[(b.cnes == '0001001') & (b.ano == 2015)].iloc[0]               # kept, with its denominators undefined
+    assert np.isnan(r['ocupacao']) and r['leitos_sus_por_mil_internacoes'] == 0   # beds / admissions is 0, not undefined
+    assert r['horas_medico_por_mil_internacoes'] == 0
+    assert R.conta_nan(b)['ocupacao'] == 1

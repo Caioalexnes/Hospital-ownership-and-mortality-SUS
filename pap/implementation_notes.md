@@ -1260,7 +1260,7 @@ exists. Descriptive: no test is registered, and the code treats the numbers the 
   the hospital hours are used) per 1,000 SUS admissions and per 1,000 survivors (`internacoes - obitos`); SUS beds the
   same two ways; `ocupacao` = `dias` / (`leitos_sus` x days of the year, 366 in leap years); `valor_medio` = `valor` /
   `internacoes`. A zero denominator gives NaN, and the run prints the count per measure.
-- **Sample**: main years (2015-2019, 2022-2025), `leitos_sus` > 0, `internacoes` > 0, a defined type
+- **Sample**: main years (2015-2019, 2022-2025), starting from the hospital-years of `recursos.csv.gz` with `leitos_exist` > 0 (PAP: "hospitals with beds"), then a SIH row with `internacoes` > 0, a defined type
   (`04_distancias.tipo_no_ano`, the type of most months) and at least one four-condition admission in
   `amostra.csv.gz`. Case mix from those admissions: share of iam, avc and ic (pneumonia omitted: the four shares sum to
   1 and the state x year effects absorb the constant), mean age, share of women, mean `charlson_pre`.
@@ -1276,3 +1276,8 @@ exists. Descriptive: no test is registered, and the code treats the numbers the 
   occupancy (leap year), zero denominators counted, sample rules, the coefficients against WLS with dummies, the
   clusters and p, weighted means by hand, the 90% check and the output file.
 - Not run on real data.
+- **Fix round 1 (03/12/2026)**: the beds filter is `leitos_exist` > 0, not `leitos_sus` > 0. A hospital-year with SUS
+  admissions and `leitos_sus` = 0 stays: `ocupacao` is NaN for it (counted); SUS beds per admission is 0 (the
+  denominator is admissions, so it is defined); its attributed hours are 0 (`fatia_sus` = 0). `base()` returns the
+  losses of each step (`sem_linha_sih`, `internacoes_zero`, `sem_tipo`, `tipo_indefinido`, `sem_amostra`, `sem_uf`),
+  printed and written to `results/13_recursos_amostra.csv` (`passo, perdidos, restantes`).
