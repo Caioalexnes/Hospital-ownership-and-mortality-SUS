@@ -8,9 +8,12 @@ at admission, and the paper says so; nothing is dropped.
 Reads data/derived/amostra.csv.gz (columns munic_res, condicao, ano only; every row is a population admission,
 inside the IV sample or not), data/derived/distancias.csv.gz and data/derived/municipios.csv.gz, and writes
 results/10_margem.csv, one row per condition and instrument:
-  condicao, instrumento, coef, ep, p, n_celulas, clusters, sinalizado
+  condicao, instrumento, coef, ep, p, n_celulas, celulas_total, celulas_sem_dado, singletons, clusters, sinalizado
   coef, ep: coefficient (admissions per 1,000 residents per unit of the instrument) and its standard error
       clustered by residence municipality; p from t with G-1 degrees of freedom (05_estimadores._tabela);
+  celulas_total, celulas_sem_dado, singletons: cells of the condition in the main years, cells left out for a
+      missing instrument, control or population, and cells left out as singletons of the fixed effects
+      (celulas_total = n_celulas + celulas_sem_dado + singletons);
   n_celulas, clusters: cells (municipality-year) and municipalities used; a cell with a missing instrument,
       control or population is left out, and so are singletons of the fixed effects;
   sinalizado: p < 0.05.
@@ -40,7 +43,8 @@ E = importlib.import_module('05_estimadores')
 SAIDA = 'results/10_margem.csv'
 INSTRUMENTOS = list(E.INSTRUMENTOS)
 CONTROLES = ['d_qualquer', 'log_populacao', 'urbanizacao', 'idhm']
-SAIDA_COLS = ['condicao', 'instrumento', 'coef', 'ep', 'p', 'n_celulas', 'clusters', 'sinalizado']
+SAIDA_COLS = ['condicao', 'instrumento', 'coef', 'ep', 'p', 'n_celulas', 'celulas_total', 'celulas_sem_dado', 'singletons', 'clusters',
+              'sinalizado']
 ALFA = 0.05
 ANOS = [a for a in A.ANOS if a not in A.ANOS_COVID]
 
@@ -81,7 +85,8 @@ def margem(cel):
     weights `populacao`, clustered by municipality. One row per condition and instrument (SAIDA_COLS)."""
     linhas = []
     for cond in list(A.sih.CONDICOES):
-        d = cel[cel['condicao'].astype(str) == cond]
+        total = cel[cel['condicao'].astype(str) == cond]
+        d = total
         usadas = ['por_mil', 'populacao', 'munic', 'uf_ano'] + INSTRUMENTOS + CONTROLES
         d = d.dropna(subset=usadas).reset_index(drop=True)
         r, ok = C.regressao(d, INSTRUMENTOS, [['uf_ano']], 'munic', d[CONTROLES], 'por_mil', 'populacao')
@@ -89,7 +94,8 @@ def margem(cel):
         t = E._tabela(INSTRUMENTOS, r.params[INSTRUMENTOS], r.bse[INSTRUMENTOS], G, {})
         for _, f in t.iterrows():
             linhas.append({'condicao': cond, 'instrumento': f['termo'], 'coef': f['coef'], 'ep': f['ep'],
-                           'p': f['p'], 'n_celulas': len(ok), 'clusters': G, 'sinalizado': bool(f['p'] < ALFA)})
+                           'p': f['p'], 'n_celulas': len(ok), 'celulas_total': len(total),
+                           'celulas_sem_dado': len(total) - len(d), 'singletons': len(d) - len(ok), 'clusters': G, 'sinalizado': bool(f['p'] < ALFA)})
     return pd.DataFrame(linhas, columns=SAIDA_COLS)
 
 
@@ -103,6 +109,10 @@ def principal(raiz=RAIZ):
     os.makedirs(os.path.dirname(destino), exist_ok=True)
     A.grava_atomico(lambda t: out.to_csv(t, index=False, float_format='%.10g'), destino)
     print(out.to_string(index=False))
+    for c, f in out.groupby('condicao', sort=False):
+        f = f.iloc[0]
+        print('%s: %d cells, %d left out for missing data, %d singletons, %d used' % (
+            c, f['celulas_total'], f['celulas_sem_dado'], f['singletons'], f['n_celulas']))
     print('flagged: %s' % (', '.join(sorted(out.loc[out['sinalizado'], 'condicao'].unique())) or 'none'))
     print('written: %s (%d rows)' % (destino, len(out)))
     return out

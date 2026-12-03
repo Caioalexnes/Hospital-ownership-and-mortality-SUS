@@ -82,7 +82,8 @@ def test_missing_cells_left_out_and_counted():
     am, dist, mun = _tabelas(n_mun=60, semente=3)
     dist.loc[dist.index[:20], 'z_oss'] = np.nan
     out = M.margem(M.celulas(am, dist, mun))
-    assert out['n_celulas'].max() < 60 * 9
+    assert (out['celulas_total'] == 540).all() and (out['celulas_sem_dado'] == 5).all()
+    assert (out['singletons'] == 0).all() and (out['n_celulas'] == 535).all()
     assert len(out) == 12
 
 

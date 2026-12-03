@@ -995,6 +995,7 @@ with new options, never by copies of them.
   `urbanizacao`, `idhm`, absorbed `uf_ano`, weights = the year's population, clustered by municipality
   (`comum.regressao` with `pesos`). p from t with G-1 degrees of freedom (`05_estimadores._tabela`); `sinalizado` is
   p < 0.05. A cell with a missing instrument, control or population is left out (and singletons of `uf_ano`);
-  `n_celulas` is the cells used.
+  `n_celulas` is the cells used; `celulas_total`, `celulas_sem_dado` and `singletons` count the cells of the
+  condition, those left out for missing data and those left out as singletons (total = used + the two others).
 - Tests: `tests/test_margem.py` (zero-filled cells, slope recovery and flags, population weights, missing cells,
   p-value, file). Not run on real data: the controller runs it and records cells and flags here.
