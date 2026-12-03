@@ -905,3 +905,26 @@ follow the review; `refs_verificacao.csv` gains a final `nota` column for the ve
 
 On 3 December 2026 the author approved the plan's choices (rulings R1-R12 and the checks added after review) and
 confirmed that hours attributed to SUS patients are the hospital's hours times the SUS share of its beds.
+
+## 03/12/2026: Phase 2 plan; resource inputs from the CNES (no outcome read)
+
+- Phase 2 plan: `docs/superpowers/plans/2026-12-03-artigo3-fase2-plan.md`, approved by the author on 3 December 2026,
+  after the deposit of the pre-analysis plan (doi:10.5281/zenodo.24786877, tag `pap-v1.0`). Outcomes are opened only
+  at its last task, after the author's go-ahead.
+- Unit of `HORAHOSP`. IT CNES 1706 calls it "Carga horária HOSPITALAR" with no unit. The CNES registration forms
+  label the three workload fields (ambulatorial, hospitalar, outros) "Carga Horária Semanal":
+  - instructions for CNES Ficha 25, Prefeitura de Campinas, updated January 2024, p. 5,
+    <https://saude.campinas.sp.gov.br/saude/cnes/fichas/cnes_integral/CNES_preench_ficha_25.pdf>;
+  - instructions for CNES Ficha 21, Prefeitura de Manaus (SEMSA), item 34.4.6, which also caps the total at 168
+    hours per week, <https://www.manaus.am.gov.br/semsa/wp-content/uploads/sites/8/2023/01/INSTRUCOES-DE-PREENCHIMENTO.pdf>;
+  - the indicator sheet F1 of CIGETS/UFG with SGTES/Ministério da Saúde (February 2025), p. 5, which reads `HORA_AMB`,
+    `HORAHOSP` and `HORAOUTR` of the CNES-PF files as weekly hours worked,
+    <https://files.cercomp.ufg.br/weby/up/1294/o/F1_-_Carga_hor%C3%A1ria_m%C3%A9dia_de_profissionais_de_sa%C3%BAde.pdf>.
+  No Ministry regulation that defines the field was found. The hours are read as weekly hours of each June snapshot
+  and enter the resource ratios as recorded (the unit does not affect comparisons across types, plan Section 10).
+- Run of `code/09_recursos.py` on the author's computer, the code of tag `pap-v1.0` (unchanged since 42d917e), in
+  three calls: 297 parts (27 states x 11 years), no file missing; `data/derived/recursos.csv.gz`, 92,896
+  establishment-years with beds. By year: establishments with beds 7,852 (2015) to 9,077 (2025); beds 491,957 to
+  554,180 and SUS beds 328,653 to 377,981 (lowest and highest years); establishments with beds and no hospital hours
+  of physicians 1,060 (2015) to 1,735 (2025). These are all establishments with beds; the resource comparison keeps
+  the hospitals with admissions of the analysis population (plan Section 10).
