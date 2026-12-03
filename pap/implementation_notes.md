@@ -1071,3 +1071,18 @@ with new options, never by copies of them.
   t*); size at 5% with B = 199: on the toy map `MAPAS[0]`, zero effects, no hidden severity, 200 replications,
   4.0% (filantropico) and 4.0% (lucrativo), oss 5.0% (clustered t on the same draws: 6.5%, 3.5%, 6.0%); on the test
   panel with the other types' effects (5, -5), 300 replications, 6.3%.
+
+## 03/12/2026: sample variants built on real data (no outcome read)
+
+- Run in the cloud, code at 31a5253 (`04_distancias.py`, `06_amostra.py`), on the files of the Phase 1 run
+  (`hospitais_mes`, `distancias`, `municipios` identical to the author's copies by byte; base files of 2015-2026;
+  `volume_hospital.csv.gz` staged from the author's computer). The main distances recomputed from these inputs equal
+  `distancias.csv.gz` (decompressed content).
+- Distances (04): `so_contratos` changes 265 hospital-months (9 hospitals) from OSS to their CNES type;
+  `sem_duvida` makes 10,994 hospital-months (169 hospitals) undefined (10,769 public, 225 nonprofit by the CNES), and
+  2,333 hospital-year-conditions stop being candidates; `continuo` changes 4,498 hospital-months (115 hospitals) to
+  OSS. Capable hospital-year-conditions: 90,674 at the minimum of 12 (main), 107,719 at 6, 70,718 at 24.
+- Samples (06, `results/07_exclusoes_<rotulo>.csv`): `so_contratos`, `continuo`, `minimo6` and `minimo24` keep the
+  main population (9,825,117) and IV sample (9,804,844), with their own types or distances; `sem_duvida` drops
+  431,261 admissions in doubtful months (type undefined), leaving 9,393,856 and an IV sample of 9,373,606;
+  `com_eletivas` keeps the elective admissions: population 10,372,394, IV sample 10,350,192.
