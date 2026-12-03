@@ -115,8 +115,9 @@ IDENT_NORMAL = '1'
 
 # COD_IDADE (unit of IDADE): 0 ignored; 2 days; 3 months; 4 years; 5 more than 100 years.
 # Source: Cerqueira et al. (Ipea, 2019), quadros A.12-A.15, field COD_IDADE (p. 115 for 2015-2018). Divisor to years
-# per unit. Code 1 (hours) is not in that table: not used (age NaN). UNCONFIRMED: that for code 5 IDADE holds the age
-# minus 100 (so years = 100 + IDADE); the document says only "mais de 100 anos". The run prints the COD_IDADE codes.
+# per unit. Code 1 (hours) is not in that table: not used (age NaN). CONFIRMED in the official conversion table
+# CNV/IDADEDET.CNV of TAB_SIH.zip (ftp.datasus.gov.br/dissemin/publicos/SIHSUS/200801_/Auxiliar/, read 03/12/2026): 2xx days, 3xx months, 4xx years, 500-530 = 100-130 years
+# (so years = 100 + IDADE for code 5). The run prints the COD_IDADE codes.
 UNIDADE_IDADE = {2: 365.25, 3: 12.0, 4: 1.0}
 COD_IDADE_CENTENAS = 5
 SOMA_CENTENAS = 100
@@ -124,15 +125,14 @@ SOMA_CENTENAS = 100
 # CAR_INT (admission type): elective admissions are code 01; urgent = any other code (ruling of 30/11/2026). Codes in
 # the two tables (RD dictionary 2015-2018, Ipea quadro A.15, p. 114; SISAIH01 table, Manual 2007 pp. 26-27, Ipea quadro
 # C.10, p. 147) that are elective: 1 / 01. Day-hospital elective 11 (C.10) is not in the rule, so it counts as urgent
-# here, as do blank and ignored codes. CHECK against the official IT SIH/SUS document before the volume file is used;
-# the run prints the CAR_INT distribution.
+# here, as do blank and ignored codes. CONFIRMED in CNV/CARATEND.CNV of TAB_SIH.zip (ftp.datasus.gov.br/dissemin/publicos/SIHSUS/200801_/Auxiliar/, read 03/12/2026):
+# 01 eletivo, 02 urgencia, 03-06 accidents and injuries. The run prints the CAR_INT distribution.
 CAR_INT_ELETIVO = ('01',)
 
 # TPDISEC1-9 (type of the secondary diagnosis in DIAGSEC1-9): 1 pre-existing (present on admission); 2 acquired
-# during the stay. UNCONFIRMED: not read in an official or primary document in this task (IT_SIHSUS_1603.pdf is not
-# reachable from the cloud; the Ipea copy of the RD dictionary, Cerqueira et al. 2019, quadro A.14, p. 112, lists
-# the fields and was not read for their codes); written from the SISAIH01 layout as remembered. Any other value
-# (0, 9, blank) is unknown. The base keeps the codes as read; the run prints their distribution and fill rate.
+# during the stay. CONFIRMED in CNV/TP_DIAGSEC.CNV of TAB_SIH.zip (ftp.datasus.gov.br/dissemin/publicos/SIHSUS/200801_/Auxiliar/, read 03/12/2026): 1 preexistente,
+# 2 adquirido. Any other value (0, 9, blank) is unknown. The base keeps the codes as read; the run prints their
+# distribution and fill rate.
 TPDISEC_PREEXISTENTE = ('1',)
 TPDISEC_ADQUIRIDO = ('2',)
 
@@ -608,14 +608,14 @@ def imprime_ano(r, nao_publicados=()):
                                         r['linhas_base'] - r['duplicadas_base'] - r['em_ano_posterior']))
     print('    admissions by condition: %s' % dict(sorted(r['por_condicao'].items())))
     print('    IDENT codes (every record): %s' % dict(sorted(c.get('IDENT', {}).items())))
-    print('    COD_IDADE codes (four-condition rows; UNIDADE_IDADE %s, code %d = 100 + IDADE UNCONFIRMED): %s'
+    print('    COD_IDADE codes (four-condition rows; UNIDADE_IDADE %s, code %d = 100 + IDADE): %s'
           % (UNIDADE_IDADE, COD_IDADE_CENTENAS, dict(sorted(c.get('COD_IDADE', {}).items()))))
-    print('    CAR_INT codes (four-condition rows; check against CAR_INT_ELETIVO %s): %s'
+    print('    CAR_INT codes (four-condition rows; elective CAR_INT_ELETIVO %s): %s'
           % (CAR_INT_ELETIVO, dict(sorted(c.get('CAR_INT', {}).items()))))
-    print('    SEXO codes (four-condition rows; map in code/06_amostra.py, UNCONFIRMED): %s'
+    print('    SEXO codes (four-condition rows; map in code/06_amostra.py): %s'
           % dict(sorted(c.get('SEXO', {}).items())))
     tipos = c.get('TPDISEC', {})
-    print('    TPDISEC codes of the valid DIAGSEC1-9 diagnoses (UNCONFIRMED map: %s pre-existing, %s acquired): %s; '
+    print('    TPDISEC codes of the valid DIAGSEC1-9 diagnoses (map: %s pre-existing, %s acquired): %s; '
           'fill rate (type pre-existing or acquired) %.1f%%' % (TPDISEC_PREEXISTENTE, TPDISEC_ADQUIRIDO,
                                                                  dict(sorted(tipos.items())), 100 * taxa_tipo(tipos)))
     print('    DIAGSEC1-9 values as read, most frequent: %s; invalid codes dropped: %d'

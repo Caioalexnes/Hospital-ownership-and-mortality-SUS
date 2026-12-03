@@ -119,7 +119,8 @@ def _numero(serie, nome):
 # ---------------------------------------------------------------------------------------------- readers
 def le_sedes(caminho):
     """Municipal seats from the localities shapefile (zip): munic7, uf, lat, lon, capital. The attribute table is a
-    DBF (CD_MUN, SCT_LOCALI, LAT_LOCALI, LONG_LOCAL); no geometry is read. Raises ValueError for a duplicate code."""
+    DBF (CD_MUN, SCT_LOCALI, LAT_LOCALI, LONG_LOCAL); no geometry is read. A capital listed twice at the same point
+    (\"Capital Estadual\" and \"Sede Municipal\") is kept once; a code at two different points raises ValueError."""
     with zipfile.ZipFile(caminho) as zf:
         dbfs = [n for n in zf.namelist() if n.lower().endswith('.dbf')]
         if not dbfs:
@@ -133,11 +134,17 @@ def le_sedes(caminho):
     if not df['munic7'].str.fullmatch(r'\d{7}').all():
         raise ValueError('CD_MUN of a seat is not a 7-digit code: %r' % df.loc[~df['munic7'].str.fullmatch(r'\d{7}'),
                                                                                'munic7'].iloc[0])
-    dup = df['munic7'][df['munic7'].duplicated()]
-    if len(dup):
-        raise ValueError('duplicate seats in the localities file, e.g. %s (%d codes)' % (dup.iloc[0], dup.nunique()))
     df['lat'] = _numero(df['LAT_LOCALI'], 'LAT_LOCALI')
     df['lon'] = _numero(df['LONG_LOCAL'], 'LONG_LOCAL')
+    # A state capital is listed twice in the 2022 file, as "Capital Estadual" and as "Sede Municipal", with the same
+    # point: one row is kept (capital True). Two rows of one municipality at different points stay an error.
+    vezes = df.groupby('munic7')[['lat', 'lon']].transform('nunique')
+    outros = (vezes['lat'] > 1) | (vezes['lon'] > 1)
+    if outros.any():
+        raise ValueError('duplicate seats at different points in the localities file, e.g. %s (%d codes)'
+                         % (df.loc[outros, 'munic7'].iloc[0], df.loc[outros, 'munic7'].nunique()))
+    df['capital'] = df.groupby('munic7')['capital'].transform('any')
+    df = df.drop_duplicates('munic7')
     desconhecido = ~df['munic7'].str[:2].isin(UF_SIGLA)
     if desconhecido.any():
         raise ValueError('seat with an unknown state prefix: %s' % df['munic7'][desconhecido].iloc[0])

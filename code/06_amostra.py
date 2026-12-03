@@ -109,10 +109,9 @@ MOTIVOS_POPULACAO = ('condicao', 'idade_ausente', 'menor_de_18', 'eletiva', 'dat
 MOTIVOS_TIPO = ('sem_cadastro', 'tipo_indefinido')
 MOTIVOS_IV = D.MOTIVOS_RESIDENCIA + ('sem_distancia', 'municipio_sem_coord', 'sem_instrumento', 'sem_covariavel')
 
-# SEXO (RD): 1 male; 3 female; 2 also female (a code of older files); 0 and 9 ignored. UNCONFIRMED: not read in a
-# primary or official document in this task (IT_SIHSUS_1603.pdf is not reachable from the cloud; the Ipea copy of the
-# RD dictionary, Cerqueira et al. 2019, quadro A.15, was not opened); written from the RD dictionary and the
-# TAB_SIH conversion file as remembered. Any other code is an invalid sex. The run prints the SEXO codes found.
+# SEXO (RD): 1 male; 2 and 3 female; 0-9 otherwise ignored. CONFIRMED in CNV/SEXO.CNV of TAB_SIH.zip
+# (ftp.datasus.gov.br/dissemin/publicos/SIHSUS/200801_/Auxiliar/, read 03/12/2026): Masculino 1; Feminino 2,3;
+# Ignorado 0-9. Any other code is an invalid sex. The run prints the SEXO codes found.
 SEXO = {'1': 'M', '2': 'F', '3': 'F'}
 
 FAIXAS = (18, 30, 40, 50, 60, 70, 80, 90)
@@ -638,12 +637,12 @@ def principal(raiz=RAIZ, anos=ANOS_ARQUIVOS, bloco=BLOCO):
 
     ex = tabela_exclusoes(conta)
     # ---- report (identifiers and counts only) ----------------------------------------------------------------
-    print('SEXO codes read (map %s, UNCONFIRMED: check): %s' % (SEXO, dict(sorted(sexo.items()))))
+    print('SEXO codes read (map %s): %s' % (SEXO, dict(sorted(sexo.items()))))
     print('type taken from a neighboring month (within %d months): %d admissions' % (JANELA_MESES,
                                                                                     conta['mes_vizinho']))
     print('exclusions:')
     print(ex.to_string(index=False))
-    print('DIAGSEC1-9 secondary diagnoses of the population by type (TPDISEC as read; UNCONFIRMED map: %s '
+    print('DIAGSEC1-9 secondary diagnoses of the population by type (TPDISEC as read; map: %s '
           'pre-existing, %s acquired), share by year of admission, and the fill rate (typed pre-existing or acquired; '
           'user decision 3: charlson_pre in the main specification if at least 80%% in every year):'
           % (sih.TPDISEC_PREEXISTENTE, sih.TPDISEC_ADQUIRIDO))

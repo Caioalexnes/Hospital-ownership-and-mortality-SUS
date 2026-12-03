@@ -73,6 +73,8 @@ dl = importlib.import_module('00_download')
 # (kyriosdata.github.io/rnds-ig/ValueSet-BRTipoEstabelecimentoSaude-1.0.html: 5 HOSPITAL GERAL, 7 HOSPITAL
 # ESPECIALIZADO, 15 UNIDADE MISTA, 62 HOSPITAL/DIA - ISOLADO); 07 also in Portaria SAS/MS 299/2009 (SES-SP copy).
 # 62 (day hospital) is not kept by TP_UNID: it has no inpatient beds; it enters only through the SIH list.
+# CONFIRMED in CNV/TP_ESTAB.CNV of TAB_CNES.zip (ftp.datasus.gov.br/dissemin/publicos/CNES/200508_/Auxiliar/, read
+# 03/12/2026): 05 HOSPITAL GERAL, 07 HOSPITAL ESPECIALIZADO, 15 UNIDADE MISTA.
 TP_UNID_HOSPITAL = ('05', '07', '15')
 
 # Natural-person and foreign groups of the CONCLA table are not hospital owners: label 'indefinido'.
@@ -84,7 +86,7 @@ EMPRESAS_PUBLICAS = ('2011', '2038')
 # Old CNES field NATUREZA (natureza da organizacao) -> legal-nature code, used only when NAT_JUR is blank/invalid.
 # 7-13 from the CNES form instructions (Ficha 02, item 5.2; Manaus SEMSA copy); 1-6 (public administration:
 # 1 direta da saude, 2 direta outros orgaos, 3 autarquia, 4 fundacao publica, 5 empresa publica, 6 organizacao
-# social publica) are from the DATASUS CNES table and were NOT confirmed online; verify against TAB_CNES.
+# social publica) CONFIRMED in CNV/NATUREZA.CNV of TAB_CNES.zip (read 03/12/2026), which lists 01-13 as above.
 # The code on the right is a representative CONCLA code of the same type ('1000' is a group-level placeholder,
 # not a CONCLA code): 7 empresa -> 2062, 8 fundacao privada -> 3069, 9 cooperativa -> 2143 (214-3), 10 servico
 # social autonomo -> 3077 (307-7), 11 entidade beneficente sem fins lucrativos -> 3999 (399-9 associacao

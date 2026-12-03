@@ -713,3 +713,44 @@ before the results commit. (4) The layout of the real `tbEstabelecimento` (the c
   give byte-identical DBF files for two real files: `PFAL1706.dbc` (2,308,311 bytes; DBF 11,128,484 bytes, 48,379
   records, 40 fields, SHA-256 21e66c4633660f1e...) and `STAC1501.dbc` (37,202 bytes; DBF 372,727 bytes, 749 records,
   201 fields, SHA-256 bdf573b715d7f9e7...). This settles the comparison with the reference decoder (Task 3 ruling).
+
+## 03/12/2026: real data, first steps (no outcome read)
+
+- Downloads complete: 7,891 files, 16.4 GB (`sih` 3,726 RD files, January 2015 to June 2026, none missing on the
+  server; `cnes_st` 3,564; `cnes_lt` 297; `cnes_pf` 297; `cnes_base` 2; `ibge` 5). Every file matches its SHA-256 in
+  `DATA_SHA256SUMS.txt` (`sha256sum -c` on the author's computer, 0 failures). Parallel runs on 01/12 had dropped
+  988 checksum lines (each process rewrites the file); the next sequential run recorded them, so one group at a time
+  stays the rule.
+- Code tables confirmed against the official DATASUS conversion tables, downloaded on 03/12/2026 from
+  ftp.datasus.gov.br: `TAB_SIH.zip` (dissemin/publicos/SIHSUS/200801_/Auxiliar/, 6,085,117 bytes, SHA-256
+  2491e8d4f2db2cc2963006a589157cd55015ad26c2d8eaf8666320f98fcd9bef) and `TAB_CNES.zip`
+  (dissemin/publicos/CNES/200508_/Auxiliar/, 128,279,014 bytes, SHA-256
+  41dc14876c30af3fddae1d8d6ba896c0e0a61a3b9d6e70300b97953d663fd6e1); the layout documents IT_SIHSUS_1603.pdf
+  (SHA-256 1e89d5f2cc41420385d7e30ba5541a387912ab3a0efb167d39def74502076220) and IT_CNES_1706.pdf (SHA-256
+  71af7438a8cd77ed3fd7af03f7594b94aecf7eaa71082e28fa85c23c5524a1bb) were downloaded with them. SIH: IDENT 1 normal, 5 long stay (`CNV/IDENT.CNV`); CAR_INT 01 eletivo, 02 urgencia,
+  03-06 accidents and injuries (`CARATEND.CNV`); SEXO 1 male, 2 and 3 female (`SEXO.CNV`); TPDISEC 1 preexistente,
+  2 adquirido (`TP_DIAGSEC.CNV`); COD_IDADE+IDADE 2xx days, 3xx months, 4xx years, 500-530 = 100-130 years
+  (`IDADEDET.CNV`). CNES: TP_UNID 05 hospital geral, 07 especializado, 15 unidade mista (`TP_ESTAB.CNV`); NATUREZA
+  01-13 as mapped in `02_hospitais.py`, 06 = organizacao social publica (`NATUREZA.CNV`); 2011 and 2038 empresa
+  publica / sociedade de economia mista (`ESFERAJUR.CNV`). The code comments now say CONFIRMED (comments and printed
+  labels only; no rule changed).
+- SIH reduction (`01_sih.py`, code at commit 53feb50; 3,726 parts, years 2015-2026 assembled, volume files written):
+  four-condition admissions (IDENT 1) per processing year, 2015 to 2025: 1.14, 1.13, 1.15, 1.15, 1.19, 0.89, 0.88,
+  1.25, 1.30, 1.35 and 1.39 million (pneumonia falls in 2020-2021); 2026 (January-June files) 0.66 million. No AIH
+  number repeats within or across years (also checked directly on the base files of 2023-2026 and on the São Paulo
+  2025 parts). Elective admissions (CAR_INT 01) are 4-7% of the four-condition rows each year (Acre, the test state,
+  is an outlier: pneumonia 43%, heart failure 27%, stroke 22%, AMI 15%). SEXO is 1 or 3 (six rows with 4 in 2026,
+  invalid). COD_IDADE 5 (100 years or more) is about 0.25% of the rows. `DIAG_SECUN` is always the placeholder
+  `0000`. Every valid DIAGSEC1-9 diagnosis has TPDISEC 1 or 2 (fill rate 100% in every year), about 0.2 typed
+  secondary diagnoses per admission, 22-30% of them acquired.
+- CNES ST: the fields ESFERA_A and NATUREZA exist only until 2015 (blank from January 2016), so the OSS screen of
+  `candidatos_oss` (public sphere plus a nonprofit legal nature or maintainer) works only for 2015 and its
+  "maintainer" branch matches all-zero CNPJ roots: 195 candidate hospitals, not a usable list. In July 2015, 55
+  hospitals have NATUREZA 06 (organizacao social publica); 49 of them carry a public NAT_JUR (1023 or 1031) and 46 of
+  the 51 still present in July 2025 keep a public NAT_JUR. OSS-managed hospitals are therefore mostly coded public by
+  NAT_JUR, and the OSS list has to come from official lists (design, section "Tipo de hospital").
+- Coordinates: the June 2025 CNES dump gives 517,570 usable establishment coordinates; the June 2017 dump only 4,308
+  (334,079 rows without a coordinate).
+- `03_municipios.py`: the 2022 localities file lists each of the 26 state capitals twice ("Capital Estadual" and
+  "Sede Municipal") at the same point; the reader now keeps one row (capital True) and still stops on a code at two
+  different points.

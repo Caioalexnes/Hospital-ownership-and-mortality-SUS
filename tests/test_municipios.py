@@ -132,6 +132,16 @@ def test_every_municipality_once(tmp_path):
     assert not out['fora_da_base_de_sedes'].any()
 
 
+def test_capital_listed_twice_at_the_same_point_is_kept_once(tmp_path):
+    """The 2022 localities file lists each state capital as "Capital Estadual" and as "Sede Municipal" with the same
+    point (e.g. Porto Velho, 1100205): one seat, flagged as capital."""
+    zip_sedes(str(tmp_path / 's.zip'), tmp_path, SEDES + [loc('5208707', 'Goiania', 'Sede Municipal', '-16.68',
+                                                                '-49.25')])
+    s = mun.le_sedes(str(tmp_path / 's.zip')).set_index('munic7')
+    assert len(s) == len(BASE7) and s.loc['5208707', 'capital']
+    assert s.loc['5208707', 'lat'] == pytest.approx(-16.68)
+
+
 def test_duplicate_seat_is_an_error(tmp_path):
     zip_sedes(str(tmp_path / 's.zip'), tmp_path, SEDES + [loc('4207007', 'Icara', 'Sede Municipal', '-28.7', '-49.3')])
     with pytest.raises(ValueError, match='duplicate'):
