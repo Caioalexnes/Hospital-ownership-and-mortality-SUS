@@ -1026,3 +1026,26 @@ with new options, never by copies of them.
   filter, excluded conditions and sample. `proprio_municipio` compares the two municipality columns as text (they
   are categories with different sets in `le_amostra`; a missing value is False); `sem_capitais` keeps rows with a
   missing `capital`. Fixed-effect lists are copied, not shared with 07/08.
+
+## 03/12/2026: wild bootstrap check (`code/wre.py`; PAP Section 8, no data read)
+
+- `wre(P, j, B=9999, semente=20261203)` on the `comum.prepara` dict: the restricted efficient wild cluster bootstrap
+  (Davidson and MacKinnon 2010; Roodman et al. 2019) of the 2SLS t of endogenous column j, null beta_j = 0. W is
+  partialled out of y, X and Z first; restricted LIML of y on the other types (kappa = smallest eigenvalue of
+  (Y'M_Z Y)^-1 Y'Y, Y = [y X_-j]); efficient first stage (the Z coefficients of X on [Z u~]); one Rademacher weight
+  per residence municipality and replication, on both residuals; t* with the clustered variance and factor of
+  `comum.mqo2e` (K = p + m); p = 2 min(share of t* <= t, share of t* >= t), capped at 1. Returns t (mqo2e's t), p, B.
+- Bootstrap outcome: y* = X*_-j beta~ + u~ v_g, with the bootstrap X* = Z Pi~ + v~ v_g, as in Roodman et al.'s
+  implementation (WildBootTests.jl), not the data's X_-j (the plan's step 3 writes X_-j beta~). With the data's
+  X_-j the bootstrap structural error is u~ v_g + v~_-j beta~ (1 - v_g) and the null does not hold in the bootstrap
+  when the other types have effects: on the test panel with effects (0, 2, 2) and (0, 5, -5), that version rejected a
+  true null at 5% in 8.4% and 13.2% of 500 replications, this one in 5.8% and 5.8%.
+- Each replication is computed from cluster sums (Z_g'Z_g and Z_g'[y X]_g, formed once), O(G k (1 + p)); the weights
+  come from one `default_rng(semente)` per call, drawn in blocks, and neither they nor t* depend on the block size.
+  Synthetic panel of 8 million rows, 5,566 clusters, three types, three instruments, four controls: about 3.5 s per
+  call with B = 9,999 (2.1 s of row-level work), peak memory 1.9 GB including the 0.7 GB panel.
+- Tests (`tests/test_wre.py`): the same p and t* (to 1.5e-13) as a row-by-row bootstrap on the same draws through
+  `comum.mqo2e` (2,000 rows, 60 clusters, one of a single row and one without OSS; B = 199; also with one type);
+  LIML against linearmodels' IVLIML; single-row cluster; determinism and block size; defaults and errors; size on
+  the toy map `MAPAS[0]` with zero effects and no hidden severity, 200 replications, B = 199: rejection at 5% of
+  5.0% (filantropico) and 4.5% (lucrativo), oss 6.5% (clustered t on the same draws: 6.5%, 3.5%, 6.0%).
