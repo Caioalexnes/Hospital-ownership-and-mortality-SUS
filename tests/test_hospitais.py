@@ -8,11 +8,19 @@ import pytest
 
 hosp = importlib.import_module('02_hospitais')
 
-OSS_COLS = ['cnes', 'inicio', 'fim', 'oss_cnpj', 'fonte']
+OSS_COLS = ['cnes', 'inicio', 'fim', 'inicio_documentado', 'fim_documentado', 'oss', 'oss_cnpj', 'instrumento',
+            'fonte']
 
 
 def oss_tab(linhas):
-    return pd.DataFrame(linhas, columns=OSS_COLS)
+    """Rows given as [cnes, inicio, fim, oss_cnpj, fonte] (the old five columns) or in full OSS_COLS order."""
+    cheias = []
+    for l in linhas:
+        if len(l) == 5:
+            c, i, f, cnpj, fonte = l
+            l = [c, i, f, 'S', 'S' if f else '', 'OS teste', cnpj, 'contrato_gestao', fonte]
+        cheias.append(l)
+    return pd.DataFrame(cheias, columns=OSS_COLS)
 
 
 def test_codes():
@@ -189,26 +197,78 @@ def test_uniqueness_check():
 
 def test_oss_validation():
     bom = oss_tab([['1111111', '201801', '', '12345678000190', 'Estudo X p. 9'],
-                   ['2222222', '201801', '201912', '12345678000190', 'contrato Y']])
+                   ['2222222', '201801', '201912', '12345678000190', 'contrato Y'],
+                   ['3333333', '201612', '202001', 'A', 'A', 'OS sem CNPJ', '', 'termo_colaboracao', 'pagina Z']])
     assert hosp.valida_oss(bom) is bom
     hosp.valida_oss(oss_tab([]))                                  # header only is valid
+    extra = bom.assign(hospital='H', confianca='parcial')         # documentation columns are kept
+    assert hosp.valida_oss(extra) is extra
     ruins = [['1111111', '2018-01', '', 'x', 's'], ['1111111', '', '', 'x', 's'], ['1111111', '201813', '', 'x', 's'],
              ['1111111', '201801', '2018', 'x', 's'], ['1111111', '201905', '201801', 'x', 's'],
-             ['1111111', '201801', '', '', 's'], ['1111111', '201801', '', 'x', ''], ['111', '201801', '', 'x', 's']]
+             ['1111111', '201801', '', 'x', ''], ['111', '201801', '', 'x', 's'],
+             ['1111111', '201801', '', 'S', '', '', '', 'contrato_gestao', 's'],             # no OSS name nor CNPJ
+             ['1111111', '201801', '', 'X', '', 'OS', '', 'contrato_gestao', 's'],           # bad inicio_documentado
+             ['1111111', '201801', '201901', 'S', '', 'OS', '', 'contrato_gestao', 's'],     # fim without its flag
+             ['1111111', '201801', '', 'S', 'N', 'OS', '', 'contrato_gestao', 's'],          # flag without fim
+             ['1111111', '201801', '', 'S', '', 'OS', '', 'convenio', 's']]                  # unknown instrument
     for r in ruins:
         with pytest.raises(ValueError, match='malformed'):
             hosp.valida_oss(oss_tab([r]))
-    with pytest.raises(ValueError, match='columns'):
+    with pytest.raises(ValueError, match='missing'):
         hosp.valida_oss(pd.DataFrame({'cnes': []}))
 
 
 def test_le_oss_rejects_bad_file(tmp_path):
     f = tmp_path / 'o.csv'
-    f.write_text('cnes,inicio,fim,oss_cnpj,fonte\n1111111,2018-01,,x,s\n')
+    cab = ','.join(OSS_COLS)
+    f.write_text(cab + '\n1111111,2018-01,,S,,OS,,contrato_gestao,s\n')
     with pytest.raises(ValueError, match='line 2'):
         hosp.le_oss(str(f))
-    f.write_text('cnes,inicio,fim,oss_cnpj,fonte\n')
+    f.write_text(cab + '\n')
     assert len(hosp.le_oss(str(f))) == 0
+    d = tmp_path / 'd.csv'
+    d.write_text('cnes,motivo,fonte\n123,sem data,x\n')
+    with pytest.raises(ValueError, match='malformed'):
+        hosp.le_duvidosos(str(d))
+    assert len(hosp.le_duvidosos(str(tmp_path / 'nao_existe.csv'))) == 0
+
+
+def test_oss_check_flags():
+    """Strict OSS months, the continuous check and the doubtful months, by how the bounds are documented."""
+    tab = oss_tab([
+        ['1000001', '201601', '201812', 'S', 'S', 'OS', '', 'contrato_gestao', 'a'],   # both bounds documented
+        ['1000002', '201612', '202001', 'A', 'A', 'OS', '', 'contrato_gestao', 'b'],   # years only
+        ['1000003', '201703', '202102', 'N', 'N', 'OS', '', 'contrato_gestao', 'c'],   # evidence only
+        ['1000004', '201501', '201905', 'S', 'S', 'OS', '', 'contrato_gestao', 'd'],   # contract, then a termo
+        ['1000004', '201906', '', 'S', '', 'OSC', '', 'termo_colaboracao', 'e']])
+    duvidosos = pd.DataFrame({'cnes': ['1000005'], 'motivo': ['sem data'], 'fonte': ['f']})
+    meses = ['%d%02d' % (a, m) for a in range(2015, 2026) for m in range(1, 13)]
+    hm = pd.DataFrame([(c, m) for c in ['1000001', '1000002', '1000003', '1000004', '1000005', '1000006']
+                       for m in meses], columns=['cnes', 'competencia'])
+    hm['nat_jur'], hm['natureza'] = '1023', ''
+    t = hosp.classifica(hm, tab, duvidosos).set_index(['cnes', 'competencia'])
+    oss = lambda c, m: t.loc[(c, m), 'tipo'] == 'oss'            # noqa: E731
+    cont = lambda c, m: bool(t.loc[(c, m), 'oss_continuo'])      # noqa: E731
+    duv = lambda c, m: bool(t.loc[(c, m), 'oss_duvida'])         # noqa: E731
+    # documented bounds: nothing doubtful, the continuous check ends at the documented end
+    assert oss('1000001', '201601') and not oss('1000001', '201512') and not oss('1000001', '201901')
+    assert not any(duv('1000001', m) for m in meses) and not cont('1000001', '201901')
+    # year-only bounds: strict window Dec 2016 - Jan 2020; Jan-Nov 2016 and Feb-Dec 2020 doubtful; 2015 and 2021 not
+    assert oss('1000002', '201612') and not oss('1000002', '201611') and oss('1000002', '202001')
+    assert duv('1000002', '201601') and duv('1000002', '201611') and not duv('1000002', '201512')
+    assert duv('1000002', '202002') and duv('1000002', '202012') and not duv('1000002', '202101')
+    assert not cont('1000002', '202002')
+    # evidence only: everything before and after is doubtful; the continuous check runs to the end of the window
+    assert duv('1000003', '201501') and duv('1000003', '201702') and not duv('1000003', '201703')
+    assert duv('1000003', '202103') and duv('1000003', '202512') and cont('1000003', '202512')
+    # contract then termo: OSS throughout, instrument by month
+    assert oss('1000004', '201905') and oss('1000004', '202512')
+    assert t.loc[('1000004', '201905'), 'oss_instrumento'] == 'contrato_gestao'
+    assert t.loc[('1000004', '201906'), 'oss_instrumento'] == 'termo_colaboracao'
+    assert t.loc[('1000006', '201906'), 'oss_instrumento'] == ''
+    # a hospital in the doubtful list is doubtful in every month; an unlisted hospital never is
+    assert all(duv('1000005', m) for m in meses) and not any(duv('1000006', m) for m in meses)
+    assert not t['oss_duvida'][t['tipo'] == 'oss'].any()
 
 
 # ------------------------------------------------------------------ vectorized classification
@@ -364,7 +424,7 @@ def test_classification_from_parts(cnes_raiz, capsys):
     hosp.main(['--raiz', cnes_raiz, '--classificar'])
     assert 'WARNING' in capsys.readouterr().out
     _os.makedirs(_os.path.join(cnes_raiz, 'data', 'oss'))
-    pd.DataFrame([['0000003', '201806', '', '55555555000199', 'contrato teste']], columns=OSS_COLS).to_csv(
+    oss_tab([['0000003', '201806', '', '55555555000199', 'contrato teste']]).to_csv(
         _os.path.join(cnes_raiz, hosp.OSS_LISTA), index=False)
     assert hosp.main(['--raiz', cnes_raiz, '--classificar']) == 0
     hm = pd.read_csv(_os.path.join(cnes_raiz, hosp.SAIDA), dtype=str, keep_default_na=False)

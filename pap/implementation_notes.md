@@ -759,3 +759,26 @@ before the results commit. (4) The layout of the real `tbEstabelecimento` (the c
   (CLASSE_TOTAL, CLASSE_URBANA). Dry run on the real files: 5,571 municipalities (5,570 seats plus Fernando de
   Noronha, 2605459, which the DATASUS territorial base lists without a seat), 27 capitals, IDHM empty for 3
   municipalities installed after 2010 without a documented origin (1504752, 2206720, 5006275).
+
+## 03/12/2026: the OSS list (`data/oss/`) and the OSS checks (`code/02_hospitais.py`)
+
+- Research: round 1, six parallel searches by region (192 rows); round 2, three searches on dates and gaps plus the
+  City of Rio de Janeiro read in the author's browser (the SMS-Rio CTGOS pages list each hospital's contratos de
+  gestao, OS and aditivos; the city's site refuses the cloud). Consolidated 231 rows; CNES codes from the sources
+  (53), by name and municipality in the CNES dumps of June 2025 and June 2017 (131, reviewed), by hand (35); 13
+  unresolved and left out. Author's decisions (03/12/2026): termos de colaboracao with OSCs that succeed a contrato
+  de gestao count as OSS (instrument recorded; a check keeps contratos only); the strict date rule is the main one,
+  with the doubtful-months and the continuous-management checks; the list goes ahead with its gaps (data/oss/README.md).
+- Goias: eight state hospitals passed from contratos de gestao to termos de colaboracao in 2024-2025 (end dates from
+  the round-2 research); their termo periods run to the end of the window on the SES-GO list of current OSS/OSC
+  partnerships.
+- City of Rio de Janeiro: Pedro II (BIOTECH 2012, SPDM 2015-2022; the contrato de gestao 002/2016 closed in
+  02/2022 with a transition to Termo de Colaboracao 207/2021, SPDM), Maria Amelia Buarque de Hollanda (2012-2025),
+  Evandro Freire (2012-2021), Albert Schweitzer (2016-2020), Rocha Faria (2016), Ronaldo Gazolla (2015-2018) and
+  Mariska Ribeiro (2012-2022, the last aditivo runs to 06/01/2022). Several later passed to RioSaude, a public
+  company (not OSS).
+- Result: 177 strict intervals for 163 hospitals; 42 hospitals only in the doubtful list (34 without date, 8 with
+  news only). Code: `oss_hospitais.csv` has the new columns (`valida_oss`), `oss_duvidosos.csv` is read by
+  `le_duvidosos`, and `classifica` adds `oss_instrumento`, `oss_continuo` and `oss_duvida` to
+  `hospitais_mes.csv.gz` (`zonas_oss`); the type (`tipo`) follows the strict windows. Tests: test_oss_validation,
+  test_le_oss_rejects_bad_file, test_oss_check_flags.

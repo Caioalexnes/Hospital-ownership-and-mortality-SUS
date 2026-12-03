@@ -30,7 +30,8 @@ with another list stops, so parts made with different filters are never mixed.
 Type (tipo_hospital): from the legal nature NAT_JUR (CONCLA/IBGE table 2018, first digit): 1xxx public; 2xxx
 for-profit, except 2011 (empresa publica) and 2038 (sociedade de economia mista), which are public; 3xxx nonprofit
 (filantropico); 4xxx, 5xxx, blank or invalid: 'indefinido'. 'oss' overrides when the hospital is listed in
-data/oss/oss_hospitais.csv (cnes, inicio, fim, oss_cnpj, fonte; inicio and fim are AAAAMM, fim empty = open) for
+data/oss/oss_hospitais.csv (OSS_COLS: strict windows AAAAMM and how each bound is documented) and
+data/oss/oss_duvidosos.csv for
 that month (oss_vetorial: the list merged with the hospital-months on CNES, then the months inside the interval).
 Where a month has no valid NAT_JUR, the old NATUREZA field is mapped to a legal-nature code (NATUREZA_PARA_NATJUR).
 Details and sources: pap/implementation_notes.md, entries of 30/11/2026.
@@ -98,9 +99,18 @@ NATUREZA_PARA_NATJUR = {1: '1000', 2: '1000', 3: '1000', 4: '1000', 5: '1000', 6
 # 5.1 says "cod. 04 - privada"; 1-3 per the CNES table, not confirmed online).
 ESFERA_PUBLICA = ('1', '2', '3')
 
-OSS_COLS = ['cnes', 'inicio', 'fim', 'oss_cnpj', 'fonte']
+# The OSS list (data/oss/README.md): one row per hospital and documented interval of private nonprofit management
+# by contract (contrato de gestao with an OS, or termo de colaboracao with an OSC, user decision of 03/12/2026).
+# inicio/fim are the strict window (AAAAMM; fim blank = to the end of the study window); inicio_documentado and
+# fim_documentado say how the bound is known: S (month of the start/end of management), A (year only; the bound is
+# then December of the start year / January of the end year), N (no start/end found: the bound is the earliest /
+# latest official document showing OSS management), blank (fim only: open).
+OSS_COLS = ['cnes', 'inicio', 'fim', 'inicio_documentado', 'fim_documentado', 'oss', 'oss_cnpj', 'instrumento',
+            'fonte']
+INSTRUMENTOS = ('contrato_gestao', 'termo_colaboracao')
+DUVIDOSOS_COLS = ['cnes', 'motivo', 'fonte']
 SAIDA_COLS = ['cnes', 'competencia', 'tipo', 'nat_jur', 'uf', 'munic', 'lat', 'lon', 'tp_unid', 'fonte_coord',
-              'nat_jur_origem', 'motivo_sem_coord']
+              'nat_jur_origem', 'motivo_sem_coord', 'oss_instrumento', 'oss_continuo', 'oss_duvida']
 PARTE_COLS = ['cnes', 'competencia', 'uf', 'munic', 'tp_unid', 'nat_jur', 'natureza', 'esfera_a', 'cnpj_man',
               'cpf_cnpj', 'motivo_oss']
 CANDIDATOS_COLS = ['cnes', 'uf', 'tp_unid', 'motivo', 'nat_jur', 'esfera_a', 'cnpj_man', 'primeiro', 'ultimo', 'meses']
@@ -110,6 +120,7 @@ CANDIDATOS = os.path.join('data', 'derived', 'oss_candidatos.csv.gz')
 SAIDA = os.path.join('data', 'derived', 'hospitais_mes.csv.gz')
 VOLUME_MES = os.path.join('data', 'derived', 'sih', 'volume_hospital_mes.csv.gz')
 OSS_LISTA = os.path.join('data', 'oss', 'oss_hospitais.csv')
+OSS_DUVIDOSOS = os.path.join('data', 'oss', 'oss_duvidosos.csv')
 DUMPS = ('202506', '201706')                       # the 2025 coordinate first, the 2017 one where 2025 has none
 COORDENADAS = os.path.join('data', 'derived', 'coordenadas_cnes_%s.csv.gz')
 # Estimated time to read a part file (twice the time measured in the cloud, Python 3.10; notes).
@@ -211,15 +222,18 @@ def oss_vetorial(cnes, competencia, tab):
 
 
 def valida_oss(tab):
-    """Checks the OSS table (columns of oss_hospitais.csv) and raises ValueError listing the bad rows: cnes of 7
-    digits; inicio AAAAMM (month 01-12, never blank); fim blank or AAAAMM not before inicio; oss_cnpj and fonte not
-    blank. A header-only table is valid. Returns the table."""
-    if list(tab.columns) != OSS_COLS:
-        raise ValueError('oss_hospitais.csv: columns must be %s, found %s' % (OSS_COLS, list(tab.columns)))
+    """Checks the OSS table (oss_hospitais.csv) and raises ValueError listing the bad rows: the columns OSS_COLS are
+    present (other columns, such as hospital, uf, confianca or fonte_descricao, are kept and not checked); cnes of 7
+    digits; inicio AAAAMM (month 01-12, never blank); fim blank or AAAAMM not before inicio; inicio_documentado in S,
+    A, N; fim_documentado in S, A, N or blank (blank exactly when fim is blank); instrumento in INSTRUMENTOS; oss or
+    oss_cnpj not blank; fonte not blank. A header-only table is valid. Returns the table."""
+    faltam = [c for c in OSS_COLS if c not in tab.columns]
+    if faltam:
+        raise ValueError('oss_hospitais.csv: columns %s missing; expected at least %s' % (faltam, OSS_COLS))
     mes = re.compile(r'(19|20)\d{2}(0[1-9]|1[0-2])')
     erros = []
-    for i, r in enumerate(tab.itertuples(index=False), start=2):  # line 1 is the header
-        cnes, ini, fim, cnpj, fonte = [_s(x) for x in r]
+    for i, r in enumerate(tab[OSS_COLS].itertuples(index=False), start=2):  # line 1 is the header
+        cnes, ini, fim, di, df, oss, cnpj, instr, fonte = [_s(x) for x in r]
         if not re.fullmatch(r'\d{7}', cnes):
             erros.append('line %d: cnes %r is not 7 digits' % (i, cnes))
         if not mes.fullmatch(ini):
@@ -228,13 +242,68 @@ def valida_oss(tab):
             erros.append('line %d: fim %r is not blank or AAAAMM' % (i, fim))
         if mes.fullmatch(ini) and mes.fullmatch(fim) and fim < ini:
             erros.append('line %d: fim %s is before inicio %s' % (i, fim, ini))
-        if not cnpj:
-            erros.append('line %d: oss_cnpj is blank' % i)
+        if di not in ('S', 'A', 'N'):
+            erros.append('line %d: inicio_documentado %r is not S, A or N' % (i, di))
+        if df not in ('S', 'A', 'N', '') or (df == '') != (fim == ''):
+            erros.append('line %d: fim_documentado %r does not match fim %r' % (i, df, fim))
+        if instr not in INSTRUMENTOS:
+            erros.append('line %d: instrumento %r is not one of %s' % (i, instr, INSTRUMENTOS))
+        if not oss and not cnpj:
+            erros.append('line %d: oss and oss_cnpj are both blank' % i)
         if not fonte:
             erros.append('line %d: fonte is blank' % i)
     if erros:
         raise ValueError('oss_hospitais.csv is malformed:\n' + '\n'.join(erros))
     return tab
+
+
+def valida_duvidosos(tab):
+    """Checks oss_duvidosos.csv (hospitals with some official or unofficial sign of OSS management but no dated
+    window: every month of theirs is doubtful): columns DUVIDOSOS_COLS present, cnes of 7 digits, motivo and fonte not
+    blank. Returns the table."""
+    faltam = [c for c in DUVIDOSOS_COLS if c not in tab.columns]
+    if faltam:
+        raise ValueError('oss_duvidosos.csv: columns %s missing' % faltam)
+    erros = ['line %d: %r' % (i, tuple(r)) for i, r in enumerate(tab[DUVIDOSOS_COLS].itertuples(index=False), start=2)
+             if not re.fullmatch(r'\d{7}', _s(r[0])) or not _s(r[1]) or not _s(r[2])]
+    if erros:
+        raise ValueError('oss_duvidosos.csv is malformed:\n' + '\n'.join(erros))
+    return tab
+
+
+def _mes_mais(m, k):
+    """The month AAAAMM `k` months after (or before, k < 0) AAAAMM `m`."""
+    n = int(m[:4]) * 12 + int(m[4:]) - 1 + k
+    return '%04d%02d' % (n // 12, n % 12 + 1)
+
+
+def zonas_oss(tab):
+    """From the OSS list, three interval tables (columns cnes, inicio, fim, as oss_vetorial reads them):
+      * continuo: from inicio until a documented end (fim when fim_documentado is S or A), else open: the check that
+        keeps OSS management going until a document shows it ended;
+      * duvida: the months whose status the documents leave open: before inicio when the start is not documented
+        (N: the whole time before; A: the start year's months before December) and after fim when the end is not
+        documented (N: the whole time after; A: the end year's months after January);
+      * termo: the strict intervals of termos de colaboracao (for the check that keeps contratos de gestao only)."""
+    cols = ['cnes', 'inicio', 'fim']
+    if tab is None or len(tab) == 0:
+        vazio = pd.DataFrame(columns=cols)
+        return vazio, vazio, vazio
+    cont, duv = [], []
+    for r in tab.itertuples(index=False):
+        c, ini, fim = _s(r.cnes), _s(r.inicio), _s(r.fim)
+        di, df = _s(r.inicio_documentado), _s(r.fim_documentado)
+        cont.append((c, ini, fim if df in ('S', 'A') else ''))
+        if di == 'N':
+            duv.append((c, '', _mes_mais(ini, -1)))
+        elif di == 'A' and ini[4:] != '01':
+            duv.append((c, ini[:4] + '01', _mes_mais(ini, -1)))
+        if fim and df == 'N':
+            duv.append((c, _mes_mais(fim, 1), ''))
+        elif fim and df == 'A' and fim[4:] != '12':
+            duv.append((c, _mes_mais(fim, 1), fim[:4] + '12'))
+    termo = tab[tab['instrumento'].map(_s) == 'termo_colaboracao'][cols]
+    return pd.DataFrame(cont, columns=cols), pd.DataFrame(duv, columns=cols), termo.reset_index(drop=True)
 
 
 def confere_unicidade(hm):
@@ -246,10 +315,12 @@ def confere_unicidade(hm):
                          % (len(pares), ', '.join('%s/%s x%d' % (c, m, n) for (c, m), n in pares.head(20).items())))
 
 
-def classifica(hm, oss_tab):
+def classifica(hm, oss_tab, duvidosos=None):
     """Adds `tipo` and `nat_jur_origem` to a frame with cnes, competencia, nat_jur, natureza (text or categorical
     columns). `nat_jur` keeps the text as read; the type is taken from the code returned by natjur_origem, computed
-    once per distinct (nat_jur, natureza) pair; OSS membership from oss_vetorial."""
+    once per distinct (nat_jur, natureza) pair; OSS membership from oss_vetorial (strict windows). Also adds the
+    columns of the OSS checks: oss_continuo, oss_instrumento and oss_duvida (zonas_oss; `duvidosos` is the table of
+    oss_duvidosos.csv)."""
     hm = hm.copy()
     natureza = hm['natureza'] if 'natureza' in hm else pd.Series('', index=hm.index)
     cn, un = pd.factorize(pd.Series(hm['nat_jur'].to_numpy(dtype=object)), use_na_sentinel=False)
@@ -263,7 +334,24 @@ def classifica(hm, oss_tab):
     chave = ce.astype('int64') * 2 + oss
     k, ks = pd.factorize(chave)
     hm['tipo'] = np.array([tipo_hospital(ue[c // 2], bool(c % 2)) for c in ks], dtype=object)[k]
+    # OSS checks (user decision of 03/12/2026): continuous management until a documented end; doubtful months; the
+    # instrument of the strict OSS months. A hospital in the doubtful list is doubtful in every month.
+    cn, comp = hm['cnes'].to_numpy(dtype=object), hm['competencia'].to_numpy(dtype=object)
+    cont, duv, termo = zonas_oss(oss_tab)
+    hm['oss_continuo'] = oss_vetorial(cn, comp, cont)
+    so_termo = oss & oss_vetorial(cn, comp, termo) & ~oss_vetorial(cn, comp, _sem_termo(oss_tab))
+    hm['oss_instrumento'] = np.where(oss, np.where(so_termo, 'termo_colaboracao', 'contrato_gestao'), '')
+    duvida = ~oss & oss_vetorial(cn, comp, duv)
+    if duvidosos is not None and len(duvidosos):
+        duvida |= pd.Series(cn).map(cnes7).isin(set(duvidosos['cnes'].map(cnes7))).to_numpy()
+    hm['oss_duvida'] = duvida
     return hm
+
+
+def _sem_termo(tab):
+    if tab is None or len(tab) == 0:
+        return tab
+    return tab[tab['instrumento'].map(_s) != 'termo_colaboracao']
 
 
 def filtra_hospitais(st, cnes_sih=None):
@@ -417,6 +505,12 @@ def le_oss(caminho):
     if not os.path.isfile(caminho):
         return pd.DataFrame(columns=OSS_COLS)
     return valida_oss(pd.read_csv(caminho, dtype=str, keep_default_na=False))
+
+
+def le_duvidosos(caminho):
+    if not os.path.isfile(caminho):
+        return pd.DataFrame(columns=DUVIDOSOS_COLS)
+    return valida_duvidosos(pd.read_csv(caminho, dtype=str, keep_default_na=False))
 
 
 # ---- parts, candidates, coordinates -------------------------------------------------------------------------
@@ -650,7 +744,8 @@ def classificacao(raiz=RAIZ, aceitar=False):
         print('WARNING: %s has no rows: no hospital-month is labelled oss' % OSS_LISTA)
     hm = le_partes(raiz, feitas)
     confere_unicidade(hm)
-    hm = classifica(hm, oss)
+    duvidosos = le_duvidosos(os.path.join(raiz, OSS_DUVIDOSOS))
+    hm = classifica(hm, oss, duvidosos)
     coords, invalidos = {}, {}
     for a in DUMPS:
         full = le_coordenadas(raiz, a)
@@ -665,6 +760,8 @@ def classificacao(raiz=RAIZ, aceitar=False):
     for c in SAIDA_COLS:
         if isinstance(saida[c].dtype, pd.CategoricalDtype):
             saida[c] = saida[c].astype(object)
+    for c in ('oss_continuo', 'oss_duvida'):
+        saida[c] = saida[c].map({True: 'S', False: 'N'})
     grava_csv(saida, os.path.join(raiz, SAIDA))
     del saida
     # ---- report -------------------------------------------------------------------------------------------------
@@ -674,6 +771,13 @@ def classificacao(raiz=RAIZ, aceitar=False):
     rel['ano'] = rel['competencia'].str[:4]
     print('hospital-months by year and type:')
     print(pd.crosstab(rel['ano'], rel['tipo']).to_string())
+    print('OSS checks, hospital-months by year: strict OSS (by instrument), continuous until a documented end, '
+          'doubtful:')
+    print(pd.DataFrame({'contrato_gestao': (hm['oss_instrumento'] == 'contrato_gestao').to_numpy(),
+                        'termo_colaboracao': (hm['oss_instrumento'] == 'termo_colaboracao').to_numpy(),
+                        'continuo': hm['oss_continuo'].to_numpy(dtype=bool),
+                        'duvida': hm['oss_duvida'].to_numpy(dtype=bool)}).groupby(rel['ano'].to_numpy()).sum()
+          .to_string())
     indef = rel['tipo'] == 'indefinido'
     print('indefinido (natural persons, international, blank/invalid legal nature): %d hospital-months, %d hospitals'
           % (indef.sum(), rel.loc[indef, 'cnes'].nunique()))
