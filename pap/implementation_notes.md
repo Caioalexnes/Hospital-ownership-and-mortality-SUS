@@ -1029,23 +1029,45 @@ with new options, never by copies of them.
 
 ## 03/12/2026: wild bootstrap check (`code/wre.py`; PAP Section 8, no data read)
 
-- `wre(P, j, B=9999, semente=20261203)` on the `comum.prepara` dict: the restricted efficient wild cluster bootstrap
-  (Davidson and MacKinnon 2010; Roodman et al. 2019) of the 2SLS t of endogenous column j, null beta_j = 0. W is
-  partialled out of y, X and Z first; restricted LIML of y on the other types (kappa = smallest eigenvalue of
-  (Y'M_Z Y)^-1 Y'Y, Y = [y X_-j]); efficient first stage (the Z coefficients of X on [Z u~]); one Rademacher weight
-  per residence municipality and replication, on both residuals; t* with the clustered variance and factor of
-  `comum.mqo2e` (K = p + m); p = 2 min(share of t* <= t, share of t* >= t), capped at 1. Returns t (mqo2e's t), p, B.
+- `wre(P, j, B=9999, semente=20261203)` on the dict of `comum.prepara(..., com_codigos=True)`: the restricted
+  efficient wild cluster bootstrap (Davidson and MacKinnon 2010; Roodman et al. 2019) of the 2SLS t of endogenous
+  column j, null beta_j = 0. Restricted LIML of y on the other types (kappa = smallest eigenvalue of
+  (Y'M_Z Y)^-1 Y'Y, Y = [y X_-j], W partialled out); efficient first stage (the Z coefficients of X on [Z u~]); one
+  Rademacher weight per residence municipality and replication, on both residuals; t* is the registered statistic
+  of each bootstrap sample: the clustered 2SLS t of `comum.mqo2e` (factor with K = p + m) after the fixed effects are
+  absorbed from y*, X* again, with W in the regression; p = 2 min(share of t* <= t, share of t* >= t), capped at 1.
+  Returns t (mqo2e's t), p, B; a t or t* that is not finite raises (it would otherwise bias p down).
 - Bootstrap outcome: y* = X*_-j beta~ + u~ v_g, with the bootstrap X* = Z Pi~ + v~ v_g, as in Roodman et al.'s
-  implementation (WildBootTests.jl), not the data's X_-j (the plan's step 3 writes X_-j beta~). With the data's
-  X_-j the bootstrap structural error is u~ v_g + v~_-j beta~ (1 - v_g) and the null does not hold in the bootstrap
-  when the other types have effects: on the test panel with effects (0, 2, 2) and (0, 5, -5), that version rejected a
-  true null at 5% in 8.4% and 13.2% of 500 replications, this one in 5.8% and 5.8%.
-- Each replication is computed from cluster sums (Z_g'Z_g and Z_g'[y X]_g, formed once), O(G k (1 + p)); the weights
-  come from one `default_rng(semente)` per call, drawn in blocks, and neither they nor t* depend on the block size.
-  Synthetic panel of 8 million rows, 5,566 clusters, three types, three instruments, four controls: about 3.5 s per
-  call with B = 9,999 (2.1 s of row-level work), peak memory 1.9 GB including the 0.7 GB panel.
-- Tests (`tests/test_wre.py`): the same p and t* (to 1.5e-13) as a row-by-row bootstrap on the same draws through
-  `comum.mqo2e` (2,000 rows, 60 clusters, one of a single row and one without OSS; B = 199; also with one type);
-  LIML against linearmodels' IVLIML; single-row cluster; determinism and block size; defaults and errors; size on
-  the toy map `MAPAS[0]` with zero effects and no hidden severity, 200 replications, B = 199: rejection at 5% of
-  5.0% (filantropico) and 4.5% (lucrativo), oss 6.5% (clustered t on the same draws: 6.5%, 3.5%, 6.0%).
+  implementation (WildBootTests.jl), not the data's X_-j (the plan's step 3 writes X_-j beta~; the controller ruled
+  for this form). With the data's X_-j the bootstrap structural error is u~ v_g + v~_-j beta~ (1 - v_g) and the null
+  does not hold in the bootstrap when the other types have effects: on the test panel with effects (0, 2, 2) and
+  (0, 5, -5), that version rejected a true null at 5% in 8.4% and 13.2% of 500 replications, this one in 5.8% and
+  5.8% (both measured before the fix below; the exact version: 6.3% in the 300 replications of
+  `test_size_other_types_with_effects`, effects (0, 5, -5)).
+- Each replication is computed from cluster sums formed once (Z_g'Z_g, Z_g'[y X]_g, F'F, F_g'[y X Z]_g with F = the
+  dummies of every fixed-effect level and W), O(G (k + q)(1 + p) + G k q) with q the columns of F. The weights come
+  from one `default_rng(semente)` per call, drawn in blocks; neither they nor t* depend on the block size (each t* is
+  computed alone, with the same array shapes). Checked on OpenBLAS 0.3.34 (Haswell kernel; the review also checked
+  G = 5,566 with blocks of 1 to 3,000); a BLAS whose matrix-vector product depends on memory alignment could make a
+  t* differ by an ulp across block sizes.
+- Review fix (03/12/2026, before any run): the first version partialled the fixed effects and W out once and used
+  the bootstrap residual u* = y* - X* b* as it was. That is exact for t but not for t*: u~ v_g and v~ v_g are not
+  orthogonal to fixed effects not nested in the municipalities (state x year, age band, sex, diag3, Charlson), so the
+  registered estimator rerun on a bootstrap sample has the residual M_F u*. `wre` now subtracts
+  Z_g'F_g (F'F)^+ F'u* in every cluster score (generalized inverse of F'F, columns scaled to unit length, eigenvalues
+  below 1e-10 of the largest dropped), from cluster sums; `prepara` returns the fixed-effect codes with
+  `com_codigos=True` (default outputs unchanged) and `wre` refuses a P without them. On the 200 toy draws of the size
+  test, the first version's p was too small by 0.009 (filantropico) and 0.010 (lucrativo) on average (up to 0.06);
+  rejection at 5%, first version against exact: 5.0% / 4.0% and 4.5% / 4.0%.
+- Cost: synthetic panel of 8.3 million rows, 5,566 clusters nested in 27 states, fixed effects state x year (243
+  levels), age band (16), sex, diag3 (30) and Charlson (4), four controls (q = 299), three types and instruments:
+  50 s per call with B = 9,999 (6.5 s of row-level work, about 5 ms per replication), peak memory 2.2 GB including
+  the 0.9 GB panel and codes.
+- Tests (`tests/test_wre.py`): t* equal, to 2.8e-12, to those of the registered pipeline rerun from scratch on each
+  bootstrap sample (`comum.prepara` on the frame with y*, X*, then `comum.mqo2e`), and the same p (2,000 rows, 60
+  clusters, one of a single row and one without OSS, fixed effects state x year and age band not nested in the
+  clusters; B = 199; also with one type); on that panel the first version's t* differ by up to 0.74; LIML against
+  linearmodels' IVLIML; single-row cluster; determinism and block size; defaults and errors (no codes, non-finite
+  t*); size at 5% with B = 199: on the toy map `MAPAS[0]`, zero effects, no hidden severity, 200 replications,
+  4.0% (filantropico) and 4.0% (lucrativo), oss 5.0% (clustered t on the same draws: 6.5%, 3.5%, 6.0%); on the test
+  panel with the other types' effects (5, -5), 300 replications, 6.3%.

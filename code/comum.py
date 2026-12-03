@@ -137,7 +137,7 @@ def amostra(df, colunas, fes):
     return d, fes, len(df) - len(d)
 
 
-def prepara(df, y, x, instrumentos, controles, fes, cluster):
+def prepara(df, y, x, instrumentos, controles, fes, cluster, com_codigos=False):
     """Sample and absorbed matrices shared by the estimators.
 
     Rows with a missing value in any variable used are dropped (count `sem_dado`), then observations alone in a
@@ -146,7 +146,9 @@ def prepara(df, y, x, instrumentos, controles, fes, cluster):
     instrument that is absorbed, or collinear with the controls, is an error.
 
     Returns a dict: y (n,) or None, X (n, p), W (n, m) controls, Z (n, k), g (n,) cluster codes 0..G-1, and
-    the names (x, w, z), n, G, sem_dado, singletons.
+    the names (x, w, z), n, G, sem_dado, singletons. With com_codigos, also `codigos`: the fixed-effect codes of the
+    rows kept, one int32 array 0..levels-1 per grouping (a constant only: one array of zeros), which the wild
+    bootstrap needs to project its residuals off the fixed effects (wre.py); without it they are freed as before.
 
     Memory (Article 3; the same results as the version that copied the frame, pinned by tests/test_estimadores.py):
     the frame is not copied. Complete rows are found column by column, singletons are dropped by a mask on the group
@@ -184,7 +186,8 @@ def prepara(df, y, x, instrumentos, controles, fes, cluster):
         M[:, j] = (df[c].iloc[linhas] if fonte is None else fonte[c]).to_numpy(dtype=float)
     del C, pedacos
     M = absorve(M, cods, copia=False)
-    del cods
+    if not com_codigos:
+        del cods
     o = 1 if y is not None else 0
     cx = list(range(o, o + len(x)))
     cw = list(range(o + len(x), len(nomes) - len(instrumentos)))
@@ -200,9 +203,12 @@ def prepara(df, y, x, instrumentos, controles, fes, cluster):
         if perdidas:
             raise ValueError(f'instruments absorbed or collinear with the controls or each other: {perdidas}')
     g = pd.factorize(df[cluster].iloc[linhas])[0]
-    return {'y': M[:, 0] if y is not None else None, 'X': _bloco(M, cx), 'W': _bloco(M, cw), 'Z': _bloco(M, cz),
-            'g': g, 'x': x, 'w': [nomes[c] for c in cw], 'z': instrumentos, 'n': len(linhas), 'G': int(g.max()) + 1,
-            'sem_dado': sem_dado, 'singletons': singletons}
+    P = {'y': M[:, 0] if y is not None else None, 'X': _bloco(M, cx), 'W': _bloco(M, cw), 'Z': _bloco(M, cz),
+         'g': g, 'x': x, 'w': [nomes[c] for c in cw], 'z': instrumentos, 'n': len(linhas), 'G': int(g.max()) + 1,
+         'sem_dado': sem_dado, 'singletons': singletons}
+    if com_codigos:
+        P['codigos'] = cods
+    return P
 
 
 def _bloco(M, colunas):
