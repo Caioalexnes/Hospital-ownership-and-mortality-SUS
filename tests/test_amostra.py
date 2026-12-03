@@ -551,6 +551,145 @@ def test_end_to_end_on_synthetic_files(tmp_path, monkeypatch):
     assert cv['n'] + cv['sem_dado'] + cv['singletons'] == ic.sum()
 
 
+def test_amostra_variants(tmp_path, monkeypatch, capsys):
+    """Sample variants of PAP Checks 4, 6 and 9 on the synthetic files of the end-to-end test. With no option the
+    outputs are those of the files of the end-to-end test (the OSS columns of hospitais_mes are not read), and the
+    variant runs neither change them nor remove their parts (each variant has its own parts folder). com_eletivas
+    keeps the elective admissions (CAR_INT 01) with the main types and distances, and its exclusions have no eletiva
+    row; minimo6 reads distancias_minimo6.csv.gz with the main types; a variante reads its types
+    (02_hospitais.tipo_variante) and distancias_<variante>.csv.gz. Two options together raise; a missing distances
+    file stops the run."""
+    import gzip
+    argv = ['--anos', '2018', '2019', '2020']
+    w = mundo(semente=5)
+    ref = str(tmp_path / 'ref')
+    escreve(ref, w)
+    A.main(['--raiz', ref] + argv)
+
+    raiz = str(tmp_path / 'r')
+    escreve(raiz, w)
+    der = os.path.join(raiz, 'data', 'derived')
+    hm = w['hospitais_mes'].copy()
+    hm['nat_jur'] = hm['tipo'].map({'publico': '1023', 'filantropico': '3999', 'lucrativo': '2062', 'oss': '1023',
+                                    'indefinido': '4014'})
+    hm['oss_instrumento'] = np.where(hm['tipo'] == 'oss', 'contrato_gestao', '')
+    hm['oss_continuo'] = np.where((hm['tipo'] == 'oss') | (hm['cnes'] == '0000002'), 'S', 'N')
+    hm['oss_duvida'] = np.where(hm['cnes'] == '0000001', 'S', 'N')        # public hospital 1: every month doubtful
+    hm.to_csv(os.path.join(der, 'hospitais_mes.csv.gz'), index=False, compression='gzip')
+    dist = pd.read_csv(os.path.join(der, 'distancias.csv.gz'), dtype={'munic': str})     # the main file, as written
+    for nome, marca in (('minimo6', 2000.0), ('sem_duvida', 1000.0), ('continuo', 3000.0)):
+        dist.assign(d_qualquer=dist['d_qualquer'] + marca).to_csv(
+            os.path.join(der, 'distancias_%s.csv.gz' % nome), index=False, compression='gzip', float_format='%.10g')
+
+    lidos = []
+    ler = pd.read_csv
+
+    def espia(caminho, *args, **kw):
+        lidos.append(os.path.basename(str(caminho)))
+        return ler(caminho, *args, **kw)
+    monkeypatch.setattr(pd, 'read_csv', espia)
+
+    def le(nome):
+        return ler(os.path.join(raiz, 'data', 'derived', nome), dtype=str, keep_default_na=False)
+
+    def km(s):
+        return pd.to_numeric(s, errors='coerce').to_numpy(dtype=float)
+
+    def exclusoes(r, rotulo=''):
+        return ler(os.path.join(r, 'results', '07_exclusoes%s.csv' % ('_' + rotulo if rotulo else '')))
+
+    # no option: the outputs of the end-to-end files
+    A.main(['--raiz', raiz] + argv)
+    with open(os.path.join(raiz, A.SAIDA), 'rb') as f:
+        principal = f.read()
+    with open(os.path.join(ref, A.SAIDA), 'rb') as f:
+        assert gzip.decompress(principal) == gzip.decompress(f.read())
+    with open(os.path.join(raiz, A.SAIDA_EXCLUSOES), 'rb') as f, open(os.path.join(ref, A.SAIDA_EXCLUSOES), 'rb') as g:
+        exclusoes_bytes = f.read()
+        assert exclusoes_bytes == g.read()
+    am = le('amostra.csv.gz').set_index('id_aih')
+    ex = exclusoes(raiz)
+
+    # Check 6: elective admissions kept, main types and distances
+    lidos.clear()
+    A.main(['--raiz', raiz, '--com-eletivas'] + argv)
+    assert 'distancias.csv.gz' in lidos and not [p for p in lidos if 'desfecho' in p]
+    el = le('amostra_com_eletivas.csv.gz').set_index('id_aih')
+    ex_el = exclusoes(raiz, 'com_eletivas')
+    assert 'eletiva' not in set(ex_el['motivo']) and 'eletiva' in set(ex['motivo'])
+    assert list(ex_el.columns) == list(ex.columns) and ex_el['n_restantes'].iloc[0] == ex['n_restantes'].iloc[0]
+    um = ex_el[ex_el['etapa'] != 'iv2']
+    assert (um['n_restantes'].diff().iloc[1:] == -um['n_removidas'].iloc[1:]).all()
+    car = pd.concat(w['bases'].values()).set_index('id_aih')['car_int'].str.zfill(2)
+    extra = el.index.difference(am.index)
+    assert len(extra) and (car[extra] == '01').all() and set(am.index) <= set(el.index)
+    pd.testing.assert_frame_equal(el.loc[am.index], am)                   # the same rows, values and order of columns
+    assert ex_el.loc[ex_el['motivo'] == 'linhas_lidas', 'n_restantes'].iloc[0] == 9000
+    assert ex_el.loc[ex_el['etapa'] == 'tipo', 'n_restantes'].iloc[-1] == len(el)
+
+    # Check 4: capable-hospital minimum of 6, main types
+    lidos.clear()
+    A.main(['--raiz', raiz, '--minimo', '6'] + argv)
+    assert 'distancias_minimo6.csv.gz' in lidos and 'distancias.csv.gz' not in lidos
+    m6 = le('amostra_minimo6.csv.gz').set_index('id_aih')
+    assert list(m6.index) == list(am.index)
+    np.testing.assert_allclose(km(m6['d_qualquer']), km(am['d_qualquer']) + 2000)
+    assert (m6['tipo'] == am['tipo']).all()
+    pd.testing.assert_frame_equal(exclusoes(raiz, 'minimo6'), ex)
+
+    # Check 9: the variant's types and distances
+    lidos.clear()
+    capsys.readouterr()
+    A.main(['--raiz', raiz, '--variante', 'sem_duvida'] + argv)
+    assert 'distancias_sem_duvida.csv.gz' in lidos and 'distancias.csv.gz' not in lidos
+    assert ('OSS variant sem_duvida: %d hospital-months (1 hospitals) change type' % (hm['cnes'] == '0000001').sum()
+            in capsys.readouterr().out)
+    sd = le('amostra_sem_duvida.csv.gz').set_index('id_aih')
+    ex_sd = exclusoes(raiz, 'sem_duvida')
+    no_1 = am['cnes'] == '0000001'
+    assert no_1.any() and not (sd['cnes'] == '0000001').any() and list(sd.index) == list(am.index[~no_1])
+    linha = lambda e, m: e.set_index('motivo').loc[m, 'n_removidas']     # noqa: E731
+    assert linha(ex_sd[ex_sd['etapa'] == 'tipo'], 'tipo_indefinido') == (
+        linha(ex[ex['etapa'] == 'tipo'], 'tipo_indefinido') + no_1.sum())
+    np.testing.assert_allclose(km(sd['d_qualquer']), km(am.loc[~no_1, 'd_qualquer']) + 1000)
+    A.main(['--raiz', raiz, '--variante', 'continuo'] + argv)
+    co = le('amostra_continuo.csv.gz').set_index('id_aih')
+    no_2 = am['cnes'] == '0000002'
+    assert no_2.any() and list(co.index) == list(am.index)
+    assert (co.loc[no_2, 'tipo'] == 'oss').all() and (co.loc[no_2, 'tipo_oss'] == '1').all()
+    assert (co.loc[~no_2, 'tipo'] == am.loc[~no_2, 'tipo']).all()
+
+    # the main outputs and parts are untouched: a rerun does no part again and writes the same bytes
+    feitos = []
+    parte = A.parte_ano
+    monkeypatch.setattr(A, 'parte_ano', lambda c, *a, **k: feitos.append(os.path.basename(c)) or parte(c, *a, **k))
+    A.main(['--raiz', raiz] + argv)
+    assert feitos == []
+    with open(os.path.join(raiz, A.SAIDA), 'rb') as f:
+        assert f.read() == principal
+    with open(os.path.join(raiz, A.SAIDA_EXCLUSOES), 'rb') as f:
+        assert f.read() == exclusoes_bytes
+    pastas = sorted(p for p in os.listdir(der) if p.startswith('amostra_partes'))
+    assert pastas == ['amostra_partes', 'amostra_partes_com_eletivas', 'amostra_partes_continuo',
+                      'amostra_partes_minimo6', 'amostra_partes_sem_duvida']
+    assert sorted(os.listdir(os.path.join(raiz, 'results'))) == [
+        '07_exclusoes.csv', '07_exclusoes_com_eletivas.csv', '07_exclusoes_continuo.csv', '07_exclusoes_minimo6.csv',
+        '07_exclusoes_sem_duvida.csv']
+    assert [A.rotulo(**k) for k in ({}, {'variante': 'so_contratos'}, {'minimo': 24}, {'com_eletivas': True},
+                                    {'minimo': D.MINIMO})] == ['', 'so_contratos', 'minimo24', 'com_eletivas', '']
+
+    # at most one option; a missing distances file stops the run
+    for extra in (['--minimo', '6', '--com-eletivas'], ['--variante', 'continuo', '--minimo', '24'],
+                  ['--variante', 'sem_duvida', '--com-eletivas']):
+        with pytest.raises(ValueError, match='one'):
+            A.main(['--raiz', raiz] + extra + argv)
+    with pytest.raises(ValueError):
+        A.main(['--raiz', raiz, '--variante', 'so_termos'] + argv)
+    with pytest.raises(FileNotFoundError, match='distancias_minimo24'):
+        A.main(['--raiz', raiz, '--minimo', '24'] + argv)
+    assert not os.path.exists(os.path.join(der, 'amostra_minimo24.csv.gz'))
+
+
 def test_scripts_never_reference_outcomes():
     """Sealing: neither script names the sealed files or an outcome column."""
     for nome in ('06_amostra.py', '07_primeiro_estagio.py'):

@@ -25,6 +25,15 @@ and writes
                                counting the IV sample; then etapa iv2, the same for the two-type IV sample, counted
                                again from the population. Numbered with the first-stage results of the same task.
 
+Sample variants of the checks (at most one option per run; with none, the main outputs above): --variante V (PAP
+Check 9, OSS definitions so_contratos, sem_duvida, continuo: the types of 02_hospitais.tipo_variante, read from the
+OSS columns of hospitais_mes, and distancias_<V>.csv.gz), --minimo N (Check 4, capable-hospital minimum other than
+12: distancias_minimo<N>.csv.gz, main types) and --com-eletivas (Check 6: elective admissions kept, CAR_INT 01 not a
+filter, so 07_exclusoes has no eletiva row; main types and distances, since capable hospitals are counted on urgent
+admissions). Each writes data/derived/amostra_<rotulo>.csv.gz and results/07_exclusoes_<rotulo>.csv (rotulo: V,
+minimo<N> or com_eletivas), with its parts in data/derived/amostra_partes_<rotulo>/, never the main files or parts
+(notes, entry of 03/12/2026, sample variants of the checks).
+
 Rules (pap/implementation_notes.md, entry of 30/11/2026, analysis sample):
   1. The residence code is harmonized first (harmoniza_munic): text, stripped, '355030.0' -> '355030', a 7-digit
      code -> its first six digits.
@@ -63,6 +72,7 @@ exclusions and stops (RuntimeError) without writing amostra.csv.gz or 07_excluso
 OSS list (no capable OSS hospital, so no z_oss) or missing distances.
 
 Usage (repository root): python code/06_amostra.py [--raiz DIR] [--anos 2015 2016 ...]
+  [--variante V | --minimo N | --com-eletivas]
 (--anos chooses the base files read, 2015-2026 by default; the admission years kept are always 2015-2025.)
 """
 import argparse
@@ -83,6 +93,7 @@ AQUI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, AQUI)
 RAIZ = os.path.normpath(os.path.join(AQUI, '..'))
 sih = importlib.import_module('01_sih')
+H = importlib.import_module('02_hospitais')
 D = importlib.import_module('04_distancias')
 
 ANOS = list(range(2015, 2026))
@@ -102,7 +113,11 @@ ARQ_MUNICIPIOS = 'data/derived/municipios.csv.gz'
 SAIDA = 'data/derived/amostra.csv.gz'
 SAIDA_EXCLUSOES = 'results/07_exclusoes.csv'
 PARTES = 'data/derived/amostra_partes'
-CODIGO = [os.path.join(AQUI, f) for f in ('06_amostra.py', '01_sih.py', '04_distancias.py')]
+# the sample variants of the checks (rotulo): their outputs and parts never touch the main ones
+SAIDA_VARIANTE = 'data/derived/amostra_%s.csv.gz'
+SAIDA_EXCLUSOES_VARIANTE = 'results/07_exclusoes_%s.csv'
+PARTES_VARIANTE = 'data/derived/amostra_partes_%s'
+CODIGO = [os.path.join(AQUI, f) for f in ('06_amostra.py', '01_sih.py', '02_hospitais.py', '04_distancias.py')]
 
 MOTIVOS_POPULACAO = ('condicao', 'idade_ausente', 'menor_de_18', 'eletiva', 'data_invalida', 'ano_fora_do_periodo',
                      'sexo_invalido')
@@ -203,11 +218,17 @@ def harmoniza_munic(s):
     return s.where(~s.str.fullmatch(r'\d{7}'), s.str[:6])
 
 
+def motivos_populacao(car_int_eletivo=sih.CAR_INT_ELETIVO):
+    """MOTIVOS_POPULACAO, without 'eletiva' when no CAR_INT code is elective (car_int_eletivo empty: Check 6)."""
+    return tuple(m for m in MOTIVOS_POPULACAO if m != 'eletiva' or len(car_int_eletivo))
+
+
 def populacao(base, anos=ANOS, car_int_eletivo=sih.CAR_INT_ELETIVO):
     """Population filters (module docstring, rule 2), in the order of MOTIVOS_POPULACAO. `base` has the columns of
     base_<ano> as text. Returns the kept rows (id_aih, cnes, munic_res and munic_mov harmonized, condicao, diag3,
     diag4, idade, sexo M or F, ano and mes_inter of admission, diag_sec, diag_sec_tipo, diag_secun) and the rows
-    dropped by each filter (dict, in that order)."""
+    dropped by each filter (dict, in that order). With car_int_eletivo empty (Check 6) no admission is elective and
+    the filter is left out (motivos_populacao)."""
     munic = harmoniza_munic(base['munic_res'])
     diag = _texto(base['diag_princ']).str.upper().str.replace('.', '', regex=False)
     diag3 = diag.str[:3]
@@ -221,7 +242,7 @@ def populacao(base, anos=ANOS, car_int_eletivo=sih.CAR_INT_ELETIVO):
            'ano_fora_do_periodo': ~data.dt.year.isin(list(anos)), 'sexo_invalido': sexo.isna()}
     fica = np.ones(len(base), dtype=bool)
     conta = {}
-    for motivo in MOTIVOS_POPULACAO:
+    for motivo in motivos_populacao(car_int_eletivo):
         s = fica & np.asarray(sai[motivo], dtype=bool)
         conta[motivo] = int(s.sum())
         fica &= ~s
@@ -385,12 +406,12 @@ def _junta(a, ano):
     return (a + '_' + pd.Series(ano).astype(str)).astype(object).where(a.notna().to_numpy(), None)
 
 
-def monta(base, tab, anos=ANOS):
+def monta(base, tab, anos=ANOS, car_int_eletivo=sih.CAR_INT_ELETIVO):
     """One block of base rows (text columns of base_<ano>) -> (sample rows, columns AMOSTRA_COLS; counts: lidas,
-    every reason of MOTIVOS_POPULACAO, MOTIVOS_TIPO and MOTIVOS_IV; mes_vizinho, the rows of the sample whose type
-    came from a neighboring month; and ('tipo_secundario', year, TPDISEC code), the secondary diagnoses of the sample
-    by year of admission and type)."""
-    pop, conta = populacao(base, anos)
+    every reason of motivos_populacao(car_int_eletivo), MOTIVOS_TIPO and MOTIVOS_IV; mes_vizinho, the rows of the
+    sample whose type came from a neighboring month; and ('tipo_secundario', year, TPDISEC code), the secondary
+    diagnoses of the sample by year of admission and type)."""
+    pop, conta = populacao(base, anos, car_int_eletivo)
     conta = {'lidas': len(base), **conta}
     tipo, vizinho = tipo_no_mes(pop['cnes'], pop['mes_inter'], tab)
     sai = {'sem_cadastro': tipo == '', 'tipo_indefinido': tipo == INDEFINIDO}
@@ -462,13 +483,14 @@ def monta(base, tab, anos=ANOS):
     return out[AMOSTRA_COLS], conta
 
 
-def tabela_exclusoes(conta):
-    """Rows of 07_exclusoes.csv from the (summed) counts of monta: rows read, then each reason in order. For etapa
-    iv the count continues from the population, so n_restantes is the IV sample; etapa iv2 starts again from the
-    population and ends at the IV sample of the two-type design (amostra_iv2)."""
+def tabela_exclusoes(conta, car_int_eletivo=sih.CAR_INT_ELETIVO):
+    """Rows of 07_exclusoes.csv from the (summed) counts of monta: rows read, then each reason in order (no eletiva
+    row when car_int_eletivo is empty, Check 6). For etapa iv the count continues from the population, so n_restantes
+    is the IV sample; etapa iv2 starts again from the population and ends at the IV sample of the two-type design
+    (amostra_iv2)."""
     linhas = [('leitura', 'linhas_lidas', 0, conta['lidas'])]
     resta = conta['lidas']
-    for etapa, motivos in (('populacao', MOTIVOS_POPULACAO), ('tipo', MOTIVOS_TIPO)):
+    for etapa, motivos in (('populacao', motivos_populacao(car_int_eletivo)), ('tipo', MOTIVOS_TIPO)):
         for m in motivos:
             resta -= conta[m]
             linhas.append((etapa, m, conta[m], resta))
@@ -498,10 +520,42 @@ def pico_memoria_mb():
 
 
 # ------------------------------------------------------------------ files
-def _le_tabelas(raiz):
-    hosp = pd.read_csv(os.path.join(raiz, ARQ_HOSPITAIS), usecols=['cnes', 'competencia', 'tipo'], dtype=str,
+def rotulo(variante='principal', minimo=None, com_eletivas=False):
+    """The label of a sample variant of the checks: '' for the main sample (no option, or the main minimum
+    04_distancias.MINIMO), the OSS variant (PAP Check 9: so_contratos, sem_duvida, continuo), minimo<N> (Check 4) or
+    com_eletivas (Check 6). ValueError for an unknown variant, or for more than one option."""
+    if variante not in H.VARIANTES:
+        raise ValueError('unknown OSS variant %r: expected one of %s' % (variante, ', '.join(H.VARIANTES)))
+    opcoes = ([variante] if variante != 'principal' else []) + \
+        (['minimo%d' % minimo] if minimo is not None and minimo != D.MINIMO else []) + \
+        (['com_eletivas'] if com_eletivas else [])
+    if len(opcoes) > 1:
+        raise ValueError('at most one of --variante, --minimo and --com-eletivas per run: %s' % ', '.join(opcoes))
+    return opcoes[0] if opcoes else ''
+
+
+def arquivos(rot):
+    """(sample, exclusions, parts folder) of the run of label `rot` (rotulo), relative to the root."""
+    if not rot:
+        return SAIDA, SAIDA_EXCLUSOES, PARTES
+    return SAIDA_VARIANTE % rot, SAIDA_EXCLUSOES_VARIANTE % rot, PARTES_VARIANTE % rot
+
+
+def _le_tabelas(raiz, arq_distancias=ARQ_DISTANCIAS, variante='principal'):
+    """The lookup tables (tabelas) from the derived files: hospital types of the OSS definition `variante`
+    (02_hospitais.tipo_variante; the main one reads tipo only) and the distances of `arq_distancias`."""
+    oss = [] if variante == 'principal' else ['nat_jur', 'oss_instrumento', 'oss_continuo', 'oss_duvida']
+    hosp = pd.read_csv(os.path.join(raiz, ARQ_HOSPITAIS), usecols=['cnes', 'competencia', 'tipo'] + oss, dtype=str,
                        keep_default_na=False)
-    dist = pd.read_csv(os.path.join(raiz, ARQ_DISTANCIAS),
+    if oss:
+        tipo = H.tipo_variante(hosp, variante)
+        mudou = (tipo != hosp['tipo']).to_numpy()
+        print('OSS variant %s: %d hospital-months (%d hospitals) change type; by type before and after:'
+              % (variante, mudou.sum(), hosp.loc[mudou, 'cnes'].nunique()))
+        print(pd.DataFrame({'antes': hosp['tipo'].to_numpy()[mudou], 'depois': tipo.to_numpy()[mudou]})
+              .value_counts().to_string(), flush=True)
+        hosp = pd.DataFrame({'cnes': hosp['cnes'], 'competencia': hosp['competencia'], 'tipo': tipo})
+    dist = pd.read_csv(os.path.join(raiz, arq_distancias),
                        usecols=['munic', 'ano', 'condicao', 'sem_coord_municipio'] + DIST_COLS,
                        dtype={'munic': str, 'condicao': str})
     mun = pd.read_csv(os.path.join(raiz, ARQ_MUNICIPIOS),
@@ -560,10 +614,10 @@ def _contas_json(d):
     return conta, Counter(d['sexo']), Counter({tuple(k): v for k, v in d['por_ano']}), d['lidas'], d['fica']
 
 
-def parte_ano(caminho, tab, destino, bloco=BLOCO):
+def parte_ano(caminho, tab, destino, bloco=BLOCO, car_int_eletivo=sih.CAR_INT_ELETIVO):
     """The sample rows of one base file (`caminho`, read in blocks) written to `destino` as a gzip CSV without
     header (AMOSTRA_COLS), and its counts to destino's .json, written first; both through temporary files, the
-    part renamed last. Returns the counts (conta, sexo, por_ano, lidas, fica)."""
+    part renamed last. `car_int_eletivo` as in populacao. Returns the counts (conta, sexo, por_ano, lidas, fica)."""
     conta, sexo, por_ano = Counter(), Counter(), Counter()
     lidas = fica = 0
 
@@ -575,7 +629,7 @@ def parte_ano(caminho, tab, destino, bloco=BLOCO):
                              chunksize=bloco) as leitor:
                 for b in leitor:
                     sexo.update(b['sexo'].value_counts().to_dict())
-                    am, c = monta(b, tab)
+                    am, c = monta(b, tab, car_int_eletivo=car_int_eletivo)
                     conta.update(c)
                     lidas, fica = lidas + len(b), fica + len(am)
                     por_ano.update(am.groupby(['ano', 'amostra_iv', 'amostra_iv2']).size().to_dict())
@@ -608,34 +662,45 @@ def junta_partes(partes, destino):
     grava_atomico(escreve, destino)
 
 
-def principal(raiz=RAIZ, anos=ANOS_ARQUIVOS, bloco=BLOCO):
-    arquivos = {a: os.path.join(raiz, 'data', 'derived', 'sih', 'base_%d.csv.gz' % a) for a in anos}
-    faltam = [os.path.relpath(p, raiz) for p in arquivos.values() if not os.path.exists(p)]
+def principal(raiz=RAIZ, anos=ANOS_ARQUIVOS, bloco=BLOCO, variante='principal', minimo=None, com_eletivas=False):
+    """The main sample, or with one option the sample variant of a check (module docstring): `variante` an OSS
+    definition of 02_hospitais.VARIANTES, `minimo` a capable-hospital minimum (04_distancias), `com_eletivas`."""
+    rot = rotulo(variante, minimo, com_eletivas)
+    car_int_eletivo = () if com_eletivas else sih.CAR_INT_ELETIVO
+    arq_distancias = D.arquivo_saida(D.MINIMO if minimo is None else minimo, variante)
+    saida, saida_exclusoes, partes_run = arquivos(rot)
+    bases = {a: os.path.join(raiz, 'data', 'derived', 'sih', 'base_%d.csv.gz' % a) for a in anos}
+    faltam = [os.path.relpath(p, raiz) for p in bases.values() if not os.path.exists(p)]
     if faltam:
         raise FileNotFoundError('base files missing: %s' % faltam)
-    entradas = CODIGO + [os.path.join(raiz, f) for f in (ARQ_HOSPITAIS, ARQ_DISTANCIAS, ARQ_MUNICIPIOS)] + \
-        list(arquivos.values())
-    pasta = pasta_partes(raiz, PARTES, entradas)
+    if not os.path.exists(os.path.join(raiz, arq_distancias)):
+        raise FileNotFoundError('%s missing: run code/04_distancias.py with the same option first' % arq_distancias)
+    if rot:
+        print('sample variant %s: types %s, distances %s, elective admissions %s'
+              % (rot, variante, arq_distancias, 'kept' if com_eletivas else 'out'), flush=True)
+    entradas = CODIGO + [os.path.join(raiz, f) for f in (ARQ_HOSPITAIS, arq_distancias, ARQ_MUNICIPIOS)] + \
+        list(bases.values())
+    pasta = pasta_partes(raiz, partes_run, entradas)
     print('parts: %s' % os.path.relpath(pasta, raiz), flush=True)
     tab = None
     conta, sexo, por_ano = Counter(), Counter(), Counter()
     partes = []
-    for a, caminho in arquivos.items():
+    for a, caminho in bases.items():
         destino = os.path.join(pasta, 'amostra_%d.csv.gz' % a)
         if os.path.exists(destino):
             with open(destino[:-len('.csv.gz')] + '.json', encoding='utf-8') as f:
                 c, sx, pa, lidas, fica = _contas_json(json.load(f))
             print('base_%d: part already written (%d rows read, %d in the population)' % (a, lidas, fica))
         else:
-            tab = _le_tabelas(raiz) if tab is None else tab
-            c, sx, pa, lidas, fica = parte_ano(caminho, tab, destino, bloco)
+            tab = _le_tabelas(raiz, arq_distancias, variante) if tab is None else tab
+            c, sx, pa, lidas, fica = parte_ano(caminho, tab, destino, bloco, car_int_eletivo)
             print('base_%d: %d rows read, %d in the population' % (a, lidas, fica), flush=True)
         conta.update(c)
         sexo.update(sx)
         por_ano.update(pa)
         partes.append(destino)
 
-    ex = tabela_exclusoes(conta)
+    ex = tabela_exclusoes(conta, car_int_eletivo)
     # ---- report (identifiers and counts only) ----------------------------------------------------------------
     print('SEXO codes read (map %s): %s' % (SEXO, dict(sorted(sexo.items()))))
     print('type taken from a neighboring month (within %d months): %d admissions' % (JANELA_MESES,
@@ -664,10 +729,10 @@ def principal(raiz=RAIZ, anos=ANOS_ARQUIVOS, bloco=BLOCO):
     if vazias:
         raise RuntimeError('the IV sample is empty (%s: 0 rows; the exclusions above give the reasons, usually no '
                            'capable OSS hospital, i.e. an empty OSS list, or missing distances): %s and %s not written'
-                           % (', '.join(vazias), SAIDA, SAIDA_EXCLUSOES))
-    destino = os.path.join(raiz, SAIDA)
+                           % (', '.join(vazias), saida, saida_exclusoes))
+    destino = os.path.join(raiz, saida)
     junta_partes(partes, destino)
-    saida_ex = os.path.join(raiz, SAIDA_EXCLUSOES)
+    saida_ex = os.path.join(raiz, saida_exclusoes)
     os.makedirs(os.path.dirname(saida_ex), exist_ok=True)
     ex.to_csv(saida_ex, index=False)
     pico = pico_memoria_mb()
@@ -681,8 +746,13 @@ def main(argv=None):
     ap.add_argument('--raiz', default=RAIZ)
     ap.add_argument('--anos', type=int, nargs='*', default=ANOS_ARQUIVOS,
                     help='base files to read (processing years; 2015-2026 by default)')
+    ap.add_argument('--variante', default='principal',
+                    help='OSS definition of Check 9 (%s): its types and distancias_<variante>' % ', '.join(H.VARIANTES))
+    ap.add_argument('--minimo', type=int, default=None,
+                    help='capable-hospital minimum of Check 4 (distancias_minimo<N>)')
+    ap.add_argument('--com-eletivas', action='store_true', help='Check 6: elective admissions (CAR_INT 01) kept')
     a = ap.parse_args(argv)
-    principal(a.raiz, a.anos)
+    principal(a.raiz, a.anos, variante=a.variante, minimo=a.minimo, com_eletivas=a.com_eletivas)
     return 0
 
 

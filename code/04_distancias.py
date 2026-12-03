@@ -1,8 +1,9 @@
 """Capable hospitals, distance to the nearest capable hospital of each ownership type, and the instruments.
 
 Reads data/derived/sih/volume_hospital.csv.gz (cnes, ano, condicao, n), data/derived/hospitais_mes.csv.gz and
-data/derived/municipios.csv.gz and writes data/derived/distancias.csv.gz (gzip CSV): one row per residence
-municipality (every row of municipios.csv.gz), year (2015-2025) and condition (iam, avc, ic, pneumonia):
+data/derived/municipios.csv.gz and writes data/derived/distancias.csv.gz (gzip CSV; a check writes its own file,
+arquivo_saida, below): one row per residence municipality (every row of municipios.csv.gz), year (2015-2025) and
+condition (iam, avc, ic, pneumonia):
 
   munic, uf, ano, condicao, d_publico, d_filantropico, d_lucrativo, d_oss, d_qualquer   (km, great circle)
   d_publico_oss: distance to the nearest capable hospital that is public or OSS (the two-type design)
@@ -18,9 +19,14 @@ Rules (details: pap/implementation_notes.md, entry of 30/11/2026, distances and 
   * Capable hospital: at least `minimo` (default 12, option --minimo) urgent adult admissions of the condition in
     the year (volume_hospital.csv.gz, years of admission 2015-2025 only; its CNES padded to 7 digits as in
     hospitais_mes), so the capable set depends on year and condition. A --minimo other than 12 writes
-    distancias_minimo<N>.csv.gz (a check), never the main file.
+    distancias_minimo<N>.csv.gz (PAP Check 4), never the main file.
   * Type of a hospital in a year (for distances only): the type it holds in most of that year's months in
     hospitais_mes; ties go to the type of the latest month. 'indefinido' hospitals are not candidates (counted).
+    --variante (PAP Check 9: so_contratos, sem_duvida, continuo; default principal) first gives each hospital-month
+    the type of that OSS definition (02_hospitais.tipo_variante; under sem_duvida a doubtful month is 'indefinido', so
+    a hospital doubtful in most months of a year is not a candidate that year) and writes
+    distancias_<variante>.csv.gz, never the main file. One check per run: --variante with a --minimo other than 12
+    raises (notes, entry of 03/12/2026, sample variants of the checks).
   * Location: the CNES coordinates (latest month of the year with a coordinate); when missing, the seat of the
     hospital's municipality from municipios.csv.gz (flag coord_do_municipio); a hospital with neither is dropped
     from the candidates and counted. Hospitals in the volume file but not in hospitais_mes are dropped and counted.
@@ -34,7 +40,7 @@ Rules (details: pap/implementation_notes.md, entry of 30/11/2026, distances and 
     motivo_residencia gives the reason of each code for the sample task (code/06_amostra.py), and
     conta_residencias_invalidas counts them by reason.
 
-Usage (repository root): python code/04_distancias.py [--minimo 12] [--raiz DIR]
+Usage (repository root): python code/04_distancias.py [--minimo 12 | --variante V] [--raiz DIR]
 """
 import argparse
 import importlib
@@ -62,6 +68,8 @@ ARQ_HOSPITAIS = 'data/derived/hospitais_mes.csv.gz'
 ARQ_MUNICIPIOS = 'data/derived/municipios.csv.gz'
 SAIDA = 'data/derived/distancias.csv.gz'
 SAIDA_MINIMO = 'data/derived/distancias_minimo%d.csv.gz'
+SAIDA_VARIANTE = 'data/derived/distancias_%s.csv.gz'
+VARIANTES = hosp.VARIANTES
 
 
 def haversine_km(lat1, lon1, lat2, lon2):
@@ -205,12 +213,34 @@ def le_volume(caminho, anos=ANOS):
     return v[fica].reset_index(drop=True), int((~fica).sum())
 
 
-def principal(raiz=RAIZ, minimo=MINIMO):
+def arquivo_saida(minimo=MINIMO, variante='principal'):
+    """The distance file of a run, relative to the root: SAIDA (minimum 12, main OSS definition), SAIDA_MINIMO for
+    another minimum (PAP Check 4) or SAIDA_VARIANTE for an OSS variant (Check 9). One check at a time: ValueError when
+    a variant comes with a minimum other than 12, or for an unknown variant."""
+    if variante not in VARIANTES:
+        raise ValueError('unknown OSS variant %r: expected one of %s' % (variante, ', '.join(VARIANTES)))
+    if variante != 'principal' and minimo != MINIMO:
+        raise ValueError('one check at a time: --variante %s with --minimo %d' % (variante, minimo))
+    if variante != 'principal':
+        return SAIDA_VARIANTE % variante
+    return SAIDA if minimo == MINIMO else SAIDA_MINIMO % minimo
+
+
+def principal(raiz=RAIZ, minimo=MINIMO, variante='principal'):
+    saida = arquivo_saida(minimo, variante)
     volume, fora = le_volume(os.path.join(raiz, ARQ_VOLUME))
     hosp_mes = pd.read_csv(os.path.join(raiz, ARQ_HOSPITAIS), dtype={'cnes': str, 'competencia': str, 'munic': str},
                            keep_default_na=False, na_values=[''])
     mun = pd.read_csv(os.path.join(raiz, ARQ_MUNICIPIOS), dtype={'munic': str})
     rel = {}
+    if variante != 'principal':
+        tipo = hosp.tipo_variante(hosp_mes, variante)
+        mudou = (tipo != hosp_mes['tipo']).to_numpy()
+        print('OSS variant %s: %d hospital-months (%d hospitals) change type; by type before and after:'
+              % (variante, mudou.sum(), hosp_mes.loc[mudou, 'cnes'].nunique()))
+        print(pd.DataFrame({'antes': hosp_mes['tipo'].to_numpy()[mudou], 'depois': tipo.to_numpy()[mudou]})
+              .value_counts().to_string())
+        hosp_mes['tipo'] = tipo
     print('volume rows outside the years of admission %d-%d (left out): %d' % (ANOS[0], ANOS[-1], fora))
     cap = capazes(volume, hosp_mes, minimo, municipios=mun, relatorio=rel)
     print('minimum urgent adult admissions: %d; capable hospital-year-conditions: %d' % (minimo, len(cap)))
@@ -218,7 +248,7 @@ def principal(raiz=RAIZ, minimo=MINIMO):
           % (rel['sem_cadastro'], rel['indefinido'], rel['sem_localizacao']))
     print('located by the municipality seat: %d' % int(cap['coord_do_municipio'].sum()))
     out = distancias(cap, mun)
-    destino = os.path.join(raiz, SAIDA if minimo == MINIMO else SAIDA_MINIMO % minimo)
+    destino = os.path.join(raiz, saida)
     os.makedirs(os.path.dirname(destino), exist_ok=True)
     tmp = destino + '.tmp%d' % os.getpid()
     out.to_csv(tmp, index=False, compression={'method': 'gzip', 'mtime': 0}, float_format='%.6g')
@@ -236,8 +266,11 @@ def main(argv=None):
     ap.add_argument('--raiz', default=RAIZ)
     ap.add_argument('--minimo', type=int, default=MINIMO,
                     help='minimum admissions of a capable hospital (another value writes distancias_minimo<N>)')
+    ap.add_argument('--variante', default='principal',
+                    help='OSS definition (%s; another than principal writes distancias_<variante>)'
+                    % ', '.join(VARIANTES))
     a = ap.parse_args(argv)
-    principal(a.raiz, a.minimo)
+    principal(a.raiz, a.minimo, a.variante)
     return 0
 
 

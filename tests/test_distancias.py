@@ -165,3 +165,56 @@ def test_main_pads_cnes_filters_years_and_suffixes_minimo(tmp_path):
     assert np.isnan(a['d_lucrativo']) and a['d_publico'] > 0                      # 15 admissions < 20
     assert sorted(os.listdir(der)) == ['distancias.csv.gz', 'distancias_minimo20.csv.gz', 'hospitais_mes.csv.gz',
                                        'municipios.csv.gz', 'sih']
+
+
+def test_distancias_variante_file(tmp_path, capsys):
+    """An OSS variant (PAP Check 9) writes distancias_<variante>.csv.gz from the types of 02_hospitais.tipo_variante
+    and leaves distancias.csv.gz as it was. Under sem_duvida a hospital doubtful in most months of a year is
+    'indefinido' that year, so not a candidate; one doubtful in fewer months keeps its type. The run prints the
+    hospital-months whose type the variant changes. A variant with a --minimo other than 12, or an unknown variant,
+    raises."""
+    import os
+    der = tmp_path / 'data' / 'derived'
+    (der / 'sih').mkdir(parents=True)
+    pd.DataFrame([(c, 2018, 'iam', 30) for c in ('0000001', '0000002', '0000003', '0000004')],
+                 columns=['cnes', 'ano', 'condicao', 'n']).to_csv(der / 'sih' / 'volume_hospital.csv.gz', index=False,
+                                                                  compression='gzip')
+    meses = ['2018%02d' % m for m in range(1, 13)]
+    h = hosp([('0000001', 'publico', 'AA', '000001', 0.0, 1.0), ('0000002', 'publico', 'AA', '000001', 0.0, 3.0),
+              ('0000003', 'filantropico', 'AA', '000001', 0.0, 2.0),
+              ('0000004', 'lucrativo', 'AA', '000001', 0.0, 4.0)], meses=meses)
+    h['nat_jur'] = h['tipo'].map({'publico': '1023', 'filantropico': '3999', 'lucrativo': '2062'})
+    h['oss_instrumento'], h['oss_continuo'] = '', 'N'
+    h['oss_duvida'] = 'N'
+    h.loc[(h['cnes'] == '0000001') & (h['competencia'] <= '201807'), 'oss_duvida'] = 'S'    # 7 of 12 months
+    h.loc[(h['cnes'] == '0000003') & (h['competencia'] <= '201805'), 'oss_duvida'] = 'S'    # 5 of 12 months
+    h.to_csv(der / 'hospitais_mes.csv.gz', index=False, compression='gzip')
+    mun([('000001', 'AA', 0.0, 0.0)]).to_csv(der / 'municipios.csv.gz', index=False, compression='gzip')
+    um = dis.haversine_km(0, 0, 0, 1)
+
+    assert dis.principal(str(tmp_path)) == str(der / 'distancias.csv.gz')
+    antes = (der / 'distancias.csv.gz').read_bytes()
+    principal = pd.read_csv(der / 'distancias.csv.gz')
+    p = principal[(principal['ano'] == 2018) & (principal['condicao'] == 'iam')].iloc[0]
+    assert p['d_publico'] == pytest.approx(um, rel=1e-5)
+
+    capsys.readouterr()
+    destino = dis.principal(str(tmp_path), variante='sem_duvida')
+    assert destino == str(der / 'distancias_sem_duvida.csv.gz')
+    assert 'OSS variant sem_duvida: 12 hospital-months (2 hospitals) change type' in capsys.readouterr().out
+    assert (der / 'distancias.csv.gz').read_bytes() == antes
+    alt = pd.read_csv(destino)
+    assert list(alt.columns) == list(dis.COLUNAS) and len(alt) == len(principal)
+    a = alt[(alt['ano'] == 2018) & (alt['condicao'] == 'iam')].iloc[0]
+    assert a['d_publico'] == pytest.approx(3 * um, rel=1e-5)          # hospital 1 is mostly doubtful: not a candidate
+    assert a['d_filantropico'] == pytest.approx(2 * um, rel=1e-5)     # hospital 3 is doubtful in 5 months only
+    assert a['d_lucrativo'] == pytest.approx(4 * um, rel=1e-5)
+    assert dis.main(['--raiz', str(tmp_path), '--variante', 'continuo']) == 0
+    assert (der / 'distancias.csv.gz').read_bytes() == antes
+    assert sorted(os.listdir(der)) == ['distancias.csv.gz', 'distancias_continuo.csv.gz',
+                                       'distancias_sem_duvida.csv.gz', 'hospitais_mes.csv.gz', 'municipios.csv.gz',
+                                       'sih']
+    with pytest.raises(ValueError):
+        dis.principal(str(tmp_path), minimo=6, variante='sem_duvida')
+    with pytest.raises(ValueError):
+        dis.principal(str(tmp_path), variante='so_termos')

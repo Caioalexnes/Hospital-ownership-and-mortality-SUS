@@ -271,6 +271,44 @@ def test_oss_check_flags():
     assert not t['oss_duvida'][t['tipo'] == 'oss'].any()
 
 
+def test_tipo_variante():
+    """The type of each hospital-month under the OSS checks (PAP Check 9), from the columns of hospitais_mes.csv.gz:
+    principal keeps tipo; so_contratos gives a month under a termo de colaboracao its CNES type (tipo_hospital of
+    nat_jur, not OSS); sem_duvida makes every doubtful month (oss_duvida S) indefinido; continuo makes every month of
+    a continuous zone (oss_continuo S) oss. Blank text read as missing (as 04_distancias reads the file) gives the
+    same types; the frame is not changed; an unknown variant raises."""
+    import numpy as np
+    linhas = [  # cnes, competencia, tipo, nat_jur, oss_instrumento, oss_continuo, oss_duvida
+        ('1000001', '201905', 'oss', '1023', 'contrato_gestao', 'S', 'N'),       # a contrato, then termos
+        ('1000001', '201906', 'oss', '1023', 'termo_colaboracao', 'S', 'N'),
+        ('1000001', '201907', 'oss', '3069', 'termo_colaboracao', 'S', 'N'),     # a nonprofit legal nature
+        ('1000002', '201801', 'publico', '1023', '', 'N', 'S'),                   # doubtful, before the window
+        ('1000002', '201802', 'oss', '1023', 'contrato_gestao', 'S', 'N'),
+        ('1000002', '201803', 'publico', '1023', '', 'S', 'N'),                   # continuous zone, after the window
+        ('1000002', '201804', 'publico', '1023', '', 'S', 'S'),                   # continuous and doubtful
+        ('1000003', '201801', 'lucrativo', '2062', '', 'N', 'N'),
+        ('1000004', '201801', 'indefinido', '4014', '', 'N', 'N')]
+    hm = pd.DataFrame(linhas, columns=['cnes', 'competencia', 'tipo', 'nat_jur', 'oss_instrumento', 'oss_continuo',
+                                       'oss_duvida'], index=range(10, 19))
+    copia = hm.copy()
+    assert hosp.VARIANTES == ('principal', 'so_contratos', 'sem_duvida', 'continuo')
+    esperado = {
+        'principal': list(hm['tipo']),
+        'so_contratos': ['oss', 'publico', 'filantropico', 'publico', 'oss', 'publico', 'publico', 'lucrativo',
+                         'indefinido'],
+        'sem_duvida': ['oss', 'oss', 'oss', 'indefinido', 'oss', 'publico', 'indefinido', 'lucrativo', 'indefinido'],
+        'continuo': ['oss', 'oss', 'oss', 'publico', 'oss', 'oss', 'oss', 'lucrativo', 'indefinido']}
+    lido = hm.replace('', np.nan)
+    for v in hosp.VARIANTES:
+        t = hosp.tipo_variante(hm, v)
+        assert isinstance(t, pd.Series) and list(t.index) == list(hm.index), v
+        assert list(t) == esperado[v], v
+        assert list(hosp.tipo_variante(lido, v)) == esperado[v], v
+    pd.testing.assert_frame_equal(hm, copia)
+    with pytest.raises(ValueError, match='variant'):
+        hosp.tipo_variante(hm, 'so_termos')
+
+
 # ------------------------------------------------------------------ vectorized classification
 def test_interval_merge_equals_per_row_oss():
     """oss_vetorial (the list merged with the hospital-months, then the interval) gives oss_em's answer for every

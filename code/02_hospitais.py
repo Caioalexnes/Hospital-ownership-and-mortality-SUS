@@ -354,6 +354,52 @@ def _sem_termo(tab):
     return tab[tab['instrumento'].map(_s) != 'termo_colaboracao']
 
 
+# The OSS definitions of PAP Check 9 (the author's decisions of 03/12/2026): the main one (strict windows) and the
+# three checks, (a) contratos de gestao only, (b) doubtful months out, (c) continuous management.
+VARIANTES = ('principal', 'so_contratos', 'sem_duvida', 'continuo')
+# the column of hospitais_mes.csv.gz each check reads, and the values it may hold (classificacao writes them)
+COLUNA_VARIANTE = {'so_contratos': ('oss_instrumento', ('',) + INSTRUMENTOS), 'sem_duvida': ('oss_duvida', ('S', 'N')),
+                   'continuo': ('oss_continuo', ('S', 'N'))}
+
+
+def tipo_variante(hm, variante):
+    """The type of each hospital-month under an OSS definition of PAP Check 9, from the columns of
+    hospitais_mes.csv.gz (tipo, nat_jur, oss_instrumento, oss_continuo, oss_duvida; blank text may come as missing).
+    Returns a Series of text aligned with `hm`, which is not changed:
+      principal     tipo as it is (the strict windows);
+      so_contratos  (a) a month under a termo de colaboracao (oss_instrumento termo_colaboracao) takes the CNES type,
+                    tipo_hospital(nat_jur, oss=False), as a month outside a window does; contrato months stay oss;
+      sem_duvida    (b) a doubtful month (oss_duvida S; under the strict rule it is not OSS) is 'indefinido': its
+                    admissions leave the sample, and a hospital doubtful in most months of a year is not a candidate
+                    for that year's distances (04_distancias.tipo_no_ano);
+      continuo      (c) a month of continuous management (oss_continuo S) is 'oss', whatever its strict type.
+    The CNES type of (a) comes from nat_jur alone (hospitais_mes does not keep NATUREZA): a termo month with a blank
+    or invalid NAT_JUR is 'indefinido' (NATUREZA is blank from 2016, before the termos). ValueError for an unknown
+    variant, or when the column the variant reads holds a value classificacao does not write."""
+    if variante not in VARIANTES:
+        raise ValueError('unknown OSS variant %r: expected one of %s' % (variante, ', '.join(VARIANTES)))
+    tipo = pd.Series(hm['tipo'].to_numpy(dtype=object, copy=True), index=hm.index, dtype=object)   # never a view
+    if variante == 'principal':
+        return tipo
+    coluna, valores = COLUNA_VARIANTE[variante]
+    if coluna not in hm:
+        raise ValueError('hospitais_mes has no column %s (variant %s): rebuild it with code/02_hospitais.py '
+                         '--classificar' % (coluna, variante))
+    v = pd.Series(hm[coluna].to_numpy(dtype=object)).map(_s).to_numpy(dtype=object)
+    estranhos = sorted(set(v) - set(valores))
+    if estranhos:
+        raise ValueError('hospitais_mes: %s holds %s; expected %s' % (coluna, estranhos, valores))
+    if variante == 'so_contratos':
+        termo = v == 'termo_colaboracao'
+        nat_jur = hm['nat_jur'].to_numpy(dtype=object)[termo]
+        tipo[termo] = np.array([tipo_hospital(n, False) for n in nat_jur], dtype=object)
+    elif variante == 'sem_duvida':
+        tipo[v == 'S'] = 'indefinido'
+    else:
+        tipo[v == 'S'] = 'oss'
+    return tipo
+
+
 def filtra_hospitais(st, cnes_sih=None):
     """Rows of `st` (cnes, tp_unid, ...) with TP_UNID a hospital unit or CNES in the SIH hospital set."""
     st = st.copy()

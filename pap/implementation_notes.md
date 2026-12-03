@@ -928,3 +928,53 @@ confirmed that hours attributed to SUS patients are the hospital's hours times t
   554,180 and SUS beds 328,653 to 377,981 (lowest and highest years); establishments with beds and no hospital hours
   of physicians 1,060 (2015) to 1,735 (2025). These are all establishments with beds; the resource comparison keeps
   the hospitals with admissions of the analysis population (plan Section 10).
+
+## 03/12/2026: sample variants of the checks (`code/02_hospitais.py`, `code/04_distancias.py`, `code/06_amostra.py`; no outcome read)
+
+Written before the code runs on real data (Phase 2 plan, Task 2); tests on synthetic files only. The checks are those
+of the plan's Section 9: Check 4 (capable-hospital minimum of 6 and 24), Check 6 (elective admissions included) and
+Check 9 (OSS definitions), each with its own distances (where they change) and sample, built by the Phase 1 scripts
+with new options, never by copies of them.
+
+- **Types under the OSS definitions** (`02_hospitais.VARIANTES`, `tipo_variante`), from the columns of
+  `hospitais_mes.csv.gz` (controller's rulings of 03/12/2026): `principal` keeps `tipo` (strict windows);
+  `so_contratos` (a) gives a month whose `oss_instrumento` is `termo_colaboracao` the CNES type
+  `tipo_hospital(nat_jur, oss=False)`, from `nat_jur` as written (the file does not keep `NATUREZA`, so a termo month
+  with a blank or invalid NAT_JUR would become `indefinido`; NATUREZA is blank from 2016, before the termos, and the
+  runs print the hospital-months that change type, before and after, so such a month would show); `sem_duvida` (b)
+  makes every month with `oss_duvida` S `indefinido` (under the strict rule these months are not OSS, so the check
+  removes the ambiguous months); `continuo` (c) makes every month with `oss_continuo` S `oss`, whatever its strict
+  type. Each check reads only its own flag: a month after an end known only from evidence is both continuous and
+  doubtful, so it is OSS under (c) and undefined under (b). A flag value that `--classificar` does not write stops
+  the run.
+- **Distances** (`04_distancias.py --variante V`, default `principal`): the types of V replace `tipo` before the
+  year rule (the type held in most months; ties to the latest month), so under (b) a hospital doubtful in most months
+  of a year is `indefinido` that year and not a candidate. Writes `distancias_<V>.csv.gz`, never the main file;
+  `--minimo N` keeps writing `distancias_minimo<N>.csv.gz`. One check per run: `--variante` with a `--minimo` other
+  than 12 raises. The file names come from `arquivo_saida`, which 06 also uses.
+- **Samples** (`06_amostra.py`): `--variante V` (types of V and `distancias_<V>.csv.gz`), `--minimo N`
+  (`distancias_minimo<N>.csv.gz`, main types) or `--com-eletivas` (main types and distances, since capable hospitals
+  are counted on urgent admissions; `populacao` gets `car_int_eletivo=()`, so no admission is elective and the
+  `eletiva` filter, and its row of the exclusions, are left out). At most one option per run (ValueError);
+  `--minimo 12` is the main sample, as in 04. Outputs `data/derived/amostra_<rotulo>.csv.gz` and
+  `results/07_exclusoes_<rotulo>.csv` (`rotulo`: `so_contratos`, `sem_duvida`, `continuo`, `minimo6`, `minimo24`,
+  `com_eletivas`); parts in `data/derived/amostra_partes_<rotulo>/<run>/`, a folder per label, because a run removes
+  the folders of other runs inside its own parts folder (the main run, `amostra_partes/`, never removes a variant's
+  parts, nor the other way round). A missing distances file stops the run and names the 04 option to run first. The
+  run's fingerprint now includes `code/02_hospitais.py` (`tipo_variante`), so the first main run after this change
+  rebuilds its parts, with the same outputs.
+- **Main outputs unchanged.** With no option 04 and 06 write the Phase 1 outputs. Checked on the synthetic files of
+  the existing tests, with the code at fa93eea and after the change (04: the inputs of
+  `test_main_pads_cnes_filters_years_and_suffixes_minimo` and the `mundo` world of `tests/test_amostra.py` with
+  hospital coordinates and random volumes, main and `--minimo 20`; 06: `mundo(semente=5)` as the end-to-end test
+  writes it): the same SHA-256 for every file's uncompressed content, for `07_exclusoes.csv`, and for the compressed
+  bytes once the temporary name that gzip records in its header (`<file>.tmp<pid>`, different in every process) is
+  set aside; on Python 3.13 with pandas 3.0.5 and on Python 3.10 with pandas 2.3.3.
+- pandas 2.3.3 does not copy the array a Series is built from (pandas 3 does): `tipo_variante` copies the type
+  column, without which a variant changed the caller's frame and the printed counts were zero (caught by
+  `test_tipo_variante` on pandas 2.3.3).
+- Tests: `test_tipo_variante` (tests/test_hospitais.py), `test_distancias_variante_file` (tests/test_distancias.py),
+  `test_amostra_variants` (tests/test_amostra.py; also checks that the variant runs leave the main outputs and parts
+  as they were and read no sealed file).
+- Not run on real data: the controller runs 04 and 06 with each option after review and records the exclusion counts
+  and sample sizes here.

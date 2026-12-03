@@ -50,6 +50,12 @@ rename temporary files over finished ones and remove temporary files.
    cloud, each with `nohup` and a log (`nohup python code/06_amostra.py > 06.log 2>&1 &`); each writes parts as it goes
    and a rerun resumes from them. `06_amostra.py` stops if an IV sample is empty (an empty OSS list empties the
    three-type one).
-8. **Resources** (`code/09_recursos.py`), on the author's computer, repeated as the scripts of steps 2-3.
+8. **Sample variants of the checks** (pre-analysis plan, Checks 4, 6 and 9), in the cloud, with
+   `data/derived/sih/volume_hospital.csv.gz` staged as well: `python code/04_distancias.py` with `--variante V` for V
+   in `so_contratos`, `sem_duvida`, `continuo`, and with `--minimo 6` and `--minimo 24`; then
+   `python code/06_amostra.py` with each of `--variante V`, `--minimo 6`, `--minimo 24` and `--com-eletivas` (one option
+   per run). Each run writes its own files (`distancias_<V>.csv.gz`, `distancias_minimo<N>.csv.gz`,
+   `amostra_<rotulo>.csv.gz`, `results/07_exclusoes_<rotulo>.csv`), never the main ones.
+9. **Resources** (`code/09_recursos.py`), on the author's computer, repeated as the scripts of steps 2-3.
 
 `code/05_estimadores.py` (the estimators on simulated outcomes) reads no data and can run anywhere.
