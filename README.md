@@ -6,9 +6,9 @@ and for-profit hospitals. It uses public administrative records from DATASUS.
 
 Caio A. F. Cunha (ORCID 0009-0008-2153-901X)
 
-**Status:** Phase 1: data and pre-analysis plan, in progress.
+**Status:** pre-analysis plan version 1.0 deposited on Zenodo; Phase 2 (estimation on outcomes) not started.
 
-**Pre-analysis plan:** `pap/pap.tex` (compile with `latexmk -pdf pap.tex` inside `pap/`); Zenodo DOI to come.
+**Pre-analysis plan:** `pap/pap.tex` (compile with `latexmk -pdf pap.tex` inside `pap/`); deposited on Zenodo, [doi:10.5281/zenodo.24786877](https://doi.org/10.5281/zenodo.24786877), and frozen in the tag `pap-v1.0`.
 
 ## Layout
 
