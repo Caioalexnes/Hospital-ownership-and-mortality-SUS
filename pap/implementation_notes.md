@@ -1175,3 +1175,77 @@ exists in this repository.
   - Unchanged (M1): `media_publico` is taken before the estimator's own drops of rows with a missing value and
     singletons (a difference of at most about 0.001 points on the real samples, by the review's count).
 - Not run on real data. Task 9 runs it once, after the author's go-ahead.
+
+## 03/12/2026: SUS admissions, deaths, patient-days and value paid per hospital (`code/12_recursos_sih.py`; PAP Section 10; tested on synthetic files only)
+
+Written before any outcome is read (Phase 2 plan, Task 7). The script reads the outcome fields `MORTE`, `DIAS_PERM` and
+`VAL_TOT` of the raw RD files, so it runs on real data only at Task 9 (Step 3), on the author's computer, after the
+author's go-ahead. Tests (`tests/test_recursos_sih.py`) use synthetic DBF files in temporary folders only.
+
+- **Output** `data/derived/sih/recursos_sih.csv.gz`: `cnes, ano, internacoes, obitos, dias, valor`, one row per
+  establishment and year of admission (2015-2025) with at least one SUS admission, all diagnoses and ages: the SIH
+  side of the resource comparison (PAP Section 10: SUS admissions; survivors, `internacoes` minus `obitos`, in Task 8;
+  patient-days; value paid).
+- **Input**: every RD file of `01_sih.esperados()` (3,726 files, processing months 01/2015 to 06/2026, so an
+  admission of late 2025 billed in 2026 counts), read through `code/dbc.py`: only `N_AIH, IDENT, CNES, DT_INTER,
+  MORTE, DIAS_PERM, VAL_TOT` are decoded; the competence is the file's (`AAAAMM` of its name).
+- **Rules** (rulings of 03/12/2026):
+  - an admission is an `IDENT` 1 record with an all-digit `N_AIH` (as in 01: a blank or non-digit number is dropped
+    and counted);
+  - within a file, an `N_AIH` that repeats is kept once by `01_sih.mantidos` (the later competence; among rows of one
+    competence, the last). Every row of a file has the file's competence, so this keeps the last row of the id. The
+    number removed is printed per part and in total;
+  - **AIH numbers are not deduplicated across files**: Phase 1 found no AIH number repeated within or across
+    processing years among the four-condition admissions (entry "real data, first steps" above). An admission billed
+    in two files would be counted twice here;
+  - `cnes`: an all-digit `CNES`, zero-padded to 7 characters (the form of `hospitais_mes.csv.gz` and
+    `recursos.csv.gz`); any other value, blank included, is dropped and counted;
+  - year of admission: `DT_INTER` read as a date `AAAAMMDD`, as `06_amostra.py` reads it for the analysis
+    population; a value that is not a date is dropped and counted, and years outside 2015-2025 are left out and
+    counted;
+  - `obitos`: `MORTE` '1'; any other value is not a death (`11_estimacao.py` also accepts '1.0', which the
+    one-character numeric field of the RD files cannot hold);
+  - `dias` and `valor`: `DIAS_PERM` and `VAL_TOT` as numbers; a value that is not a finite number (blank included)
+    counts as 0, and the count per field is printed per part and in total. `valor` is summed in whole cents (exact)
+    and written in reais with two decimals; `dias` is rounded to whole days after summing (the field holds whole
+    days);
+  - the run prints the rows read, the rows dropped by each rule, the admissions counted and the non-numeric values,
+    per part and in total, and the admissions by year of admission; it prints no sum of deaths, days or value.
+- **Parts and calls**: one part per RD file, `data/derived/sih/recursos_sih_partes/<run>/RD{UF}{AA}{MM}.csv.gz` (its
+  sums by hospital and year) with `RD{UF}{AA}{MM}.json` (its counts) written first; the `.csv.gz` is renamed last, so a
+  part counts as done only when it exists, and a cut call leaves only temporary files, removed by the next call (01's
+  rule). `<run>` is the SHA-256 fingerprint of the files of `code/` that importing the script loads (`00_download.py`,
+  `01_sih.py`, `12_recursos_sih.py`, `dbc.py`; a test checks the list in a fresh process); the folders of other runs
+  are removed, as in `06_amostra.pasta_partes`, so a change in any of those files redoes every part. The raw files
+  are not hashed (16 GB; `DATA_SHA256SUMS.txt` holds their checksums). Parts are done in the order of the download
+  list within `--segundos` (default 90), judged from the longest part so far (01's rule). The output is assembled when
+  every RD file of the list has its part, as the first step of a call or when 5 ms per part (`SEGUNDOS_POR_PARTE_JUNTA`,
+  the allowance of `02_hospitais.py` for reading a part file) fits in the time left, and again when a part is newer
+  than it. `--ufs` and `--anos` (processing years) choose the files read in a call. Exit 0 when the output is written
+  or up to date, 2 when parts or the output are left; a missing RD file stops the run (`FileNotFoundError`) once the
+  other parts are done. There is no `--aceitar-nao-publicados`: no RD file was reported missing on the server.
+- **Reuse**: `01_sih.py` and `dbc.py` are unchanged. 12 uses `01_sih.esperados`, `IDENT_NORMAL`, `ANOS`, `PASTA`,
+  `mantidos`, `grava_csv`, `_tmp` and `_limpa_temporarios`, and `dbc.compila_blast`, `dbc_para_dbf`, `nomes_dbf` and
+  `le_dbf`. 01's `parte`, `feita` and `grava_parte` are tied to its `partes/` folder and its four files per part; 12
+  follows their logic with its own two files rather than changing 01, which is in the fingerprints of 06, 07, 11 and
+  12. `impressao` repeats the definition of `06_amostra.py`'s: importing `06_amostra.py` would load
+  `02_hospitais.py`, `04_distancias.py` and scipy on the author's computer and put them in the fingerprint.
+- **Time and memory** (cloud; a synthetic RD file of 200,000 records in a 113-field, 730-byte layout, 146 MB, the
+  decompression replaced by a copy as in the Phase 1 measurement; median of three runs, each in its own process):
+  - 12, one part: 0.95 s (read 0.5 s, sums 0.35 s; writing negligible), peak 273 MB, on Python 3.11 / pandas 2.3.3;
+    0.96 s, 301 MB on Python 3.13 / pandas 3.0.5;
+  - 01, the same file: 2.8 s to reduce and 0.86 s to write its four files, peak 353 MB (pandas 2.3.3); 3.0 s and
+    0.75 s, 429 MB (pandas 3.0.5). A part of 12 takes about a quarter of 01's time, before the decompression, which
+    is the same for both;
+  - at that speed, about 140 million records (12 million a year) take about 11 minutes, plus the decompression and the
+    opening of 3,726 files; the speed of the author's computer is not measured, and each part prints its time;
+  - assembly of 3,726 synthetic parts (about 6,600 establishments, 72,831 hospital-years): 0.8-1.1 s to read and sum,
+    0.4 s to write, peak 285-299 MB (pandas 2.3.3; 382-391 MB on pandas 3.0.5).
+- Tests: sums per hospital and year over two states and three months (`IDENT` 5, 2014 and 2026 admissions out, a
+  December 2025 admission billed in 2026 in, `MORTE` other than '1', non-numeric values, blank `CNES`, bad date, no
+  AIH number, a short `CNES` padded, an empty file); within-file duplicates (the later competence, the last row,
+  counted; the same id in another file counted again); resume with a fake clock (same bytes as one long call; the
+  output deferred when it does not fit, written as the first step of the next call; a later call changes nothing); a
+  cut call; a missing file and `--ufs`/`--anos`; the fingerprint. Run on Python 3.13 / pandas 3.0.5 and Python 3.11 /
+  pandas 2.3.3, with `-W error`.
+- Not run on real data. Task 9 runs it after the author's go-ahead.
