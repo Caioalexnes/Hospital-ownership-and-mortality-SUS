@@ -782,3 +782,25 @@ before the results commit. (4) The layout of the real `tbEstabelecimento` (the c
   `le_duvidosos`, and `classifica` adds `oss_instrumento`, `oss_continuo` and `oss_duvida` to
   `hospitais_mes.csv.gz` (`zonas_oss`); the type (`tipo`) follows the strict windows. Tests: test_oss_validation,
   test_le_oss_rejects_bad_file, test_oss_check_flags.
+
+## 03/12/2026: first stage and power on real data (no outcome read)
+
+- Run: code at commit 2926386, in the cloud on the staged base, hospitais_mes, distancias and municipios files (no
+  desfechos file staged). `06_amostra.py`: 13,463,209 four-condition rows read (processing years 2015-2026); population
+  of admission years 2015-2025: 9,825,117 (dropped: under 18, 2,551,488; elective, 583,059; admission year outside
+  2015-2025, 503,544; missing age, 1); IV samples (three-type and two-type): 9,804,844 (out: residence outside the
+  municipality table 19,557; municipality without coordinates 101; missing municipal covariate 615). TPDISEC fill
+  rate of the valid DIAGSEC1-9 diagnoses: 100% every year, 22-30% acquired, so by the author's decision 3 the main
+  specification uses `charlson_pre`. Peak memory 885 MB.
+- `07_primeiro_estagio.py` (`results/07_primeiro_estagio.csv`, `results/07_exclusoes.csv`): main specification,
+  pooled sample (2015-2019, 2022-2025; 8,308,054 admissions, 5,566 residence municipalities): Wald-type conditional
+  F 125.9 (nonprofit), 139.7 (for-profit), 74.8 (OSS); score form 429.3, 111.9, 88.7. Every specification and
+  condition is above 10 (smallest: OSS, regiao_saude_ano pooled, 11.6). Under the registered rule path 2 (IV) is the
+  main design, and by the author's decision 1 OSS stays a third endogenous type. Own-instrument first-stage
+  coefficients are positive (per km of relative distance: nonprofit 0.00187, for-profit 0.00045, OSS 0.00014; all
+  p < 1e-18). Peak memory 2,976 MB.
+- `08_poder.py` (`results/08_poder.csv`): minimum detectable effects (percentage points, 80% power, pooled sample).
+  Path 2, alpha 0.025 (Holm, first step), baseline 8-20%: rho = 0, nonprofit 0.26-0.38, for-profit 0.79-1.17, OSS
+  1.75-2.59; rho = 0.01 (intra-municipality correlation of the outcome), nonprofit 1.43-2.11, for-profit 4.74-6.99,
+  OSS 14.9-21.9. Path 1 (risk adjustment): 0.09-0.25 for all contrasts (municipality fixed effects absorb rho). The
+  power of path 2 depends strongly on rho, which no outcome was read to estimate; the plan reports both.
