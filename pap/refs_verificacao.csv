@@ -1,0 +1,33 @@
+chave,doi_ou_url,openalex_id,titulo,ano,conferido_em,nota
+charlson1987,https://doi.org/10.1016/0021-9681(87)90171-8,W2000445173,A new method of classifying prognostic comorbidity in longitudinal studies: Development and validation,1987,2026-12-03,
+cordeiro2018,https://doi.org/10.11606/s1518-8787.2018052000146,W2883462274,"Mortalidade hospitalar em pacientes idosos no Sistema Único de Saúde, região Sudeste",2018,2026-12-03,"article 69 of vol. 52, in the Europe PMC full text"
+coube2026,https://doi.org/10.1093/qje/qjag028,W7160945895,Public Services Under Private Management,2026,2026-12-03,"published version of the 2025 working paper W7240934389 by the same three authors, which the design cites as Coube and Rocha 2025"
+cunha2026essay,unpublished,,Dinheiro dos Outros nos Outros,2026,2026-12-03,unpublished essay by the author
+cunha2026sus,https://github.com/Caioalexnes/Hospital-ownership-and-mortality-SUS,,Hospital-ownership-and-mortality-SUS,2026,2026-12-03,repository
+datasuscnes,ftp://ftp.datasus.gov.br/dissemin/publicos/CNES/,,"CNES files ST, LT and PF and database dumps (DATASUS)",2026,2026-12-03,"addresses from pap/implementation_notes.md, 30/11/2026"
+datasussih,ftp://ftp.datasus.gov.br/dissemin/publicos/SIHSUS/200801_/,,SIH/SUS RD files (DATASUS),2026,2026-12-03,"address from pap/implementation_notes.md, 30/11/2026"
+datasusterritorio,ftp://ftp.datasus.gov.br/territorio/tabelas/2026/,,Base territorial June 2026 (DATASUS),2026,2026-12-03,"address from pap/implementation_notes.md, 30/11/2026"
+davidson2010,https://doi.org/10.1198/jbes.2009.07221,W2145287466,Wild Bootstrap Tests for IV Regression,2009,2026-12-03,OpenAlex year 2009 is online first; issue 28(1) of 2010 in Crossref
+duggan2000,https://doi.org/10.1162/003355300555097,W2151311432,Hospital Ownership and Public Medical Spending,2000,2026-12-03,
+eggleston2008,https://doi.org/10.1002/hec.1333,W2144236517,Hospital ownership and quality of care: what explains the different results in the literature?,2008,2026-12-03,
+gasparini2018,https://doi.org/10.21105/joss.00648,W2794452209,comorbidity: An R package for computing comorbidity scores,2018,2026-12-03,
+glaeser2001,https://doi.org/10.1016/s0047-2727(00)00130-4,W3024569664,Not-for-profit entrepreneurs,2001,2026-12-03,
+hansmann1980,https://doi.org/10.2307/796089,W118400120,The Role of Nonprofit Enterprise,1980,2026-12-03,
+hart1997,https://doi.org/10.1162/003355300555448,W2100746853,The Proper Scope of Government: Theory and an Application to Prisons,1997,2026-12-03,DOI confirmed in Crossref
+holm1979,https://www.jstor.org/stable/4615733,W2121044470,A Simple Sequentially Rejective Multiple Test Procedure,1979,2026-12-03,no DOI: 10.2307/4615733 returns 404 at doi.org and in Crossref; JSTOR stable URL answers 200
+ibgelocalidades,https://geoftp.ibge.gov.br/organizacao_do_territorio/estrutura_territorial/localidades/,,Localidades do Brasil 2022 (IBGE),2022,2026-12-03,file URL answered 200 on 2026-12-03
+ibgesidra,https://sidra.ibge.gov.br/tabela/6579 ; https://sidra.ibge.gov.br/tabela/9923,,SIDRA tables 6579 and 9923 (IBGE),2026,2026-12-03,both pages answered 200 on 2026-12-03
+ieps2025,https://ieps.org.br/nota-tecnica-39/,,Transição para OSS em Hospitais Públicos: Evidências no Contexto Brasileiro,2025,2026-12-03,"IEPS Nota Técnica n.39, 11/09/2025, by Coube, Fontes and Rocha; not in OpenAlex or Crossref; checked on the IEPS site"
+imbens1994,https://doi.org/10.2307/2951620,W2104780889,Identification and Estimation of Local Average Treatment Effects,1994,2026-12-03,
+ipeadataidhm,https://www.ipeadata.gov.br/api/odata4/ValoresSerie(SERCODIGO='ADH_IDHM'),,"Atlas do Desenvolvimento Humano no Brasil, IDHM series ADH_IDHM (Ipeadata)",2013,2026-12-03,answered 200 on 2026-12-03
+jones2007,https://doi.org/10.1177/0899764007300385,W2168479017,The Multiple Sources of Mission Drift,2007,2026-12-03,
+kirkeboen2016,https://doi.org/10.1093/qje/qjw019,W2151951881,"Field of Study, Earnings, and Self-Selection",2016,2026-12-03,
+machado2016,https://doi.org/10.1590/s1518-8787.2016050006330,W2493898790,Public-private settlement and hospital mortality per sources of payment,2016,2026-12-03,"article 42 of vol. 50, in the Europe PMC full text"
+martins2004,https://doi.org/10.1590/s0102-311x2004000800021,W2096625147,"Mortalidade hospitalar e tempo de permanência: comparação entre hospitais públicos e privados na região de Ribeirão Preto, São Paulo, Brasil",2004,2026-12-03,
+mcclellan1994,https://doi.org/10.1001/jama.1994.03520110039026,W1989190276,Does More Intensive Treatment of Acute Myocardial Infarction in the Elderly Reduce Mortality? Analysis Using Instrumental Variables,1994,2026-12-03,OpenAlex and Crossref list only the first author; the three authors and pages 859-866 from PubMed 8078163 via Europe PMC
+montielolea2013,https://doi.org/10.1080/00401706.2013.806694,W2147146578,A Robust Test for Weak Instruments,2013,2026-12-03,
+quan2005,https://doi.org/10.1097/01.mlr.0000182534.19832.83,W2061326496,Coding Algorithms for Defining Comorbidities in ICD-9-CM and ICD-10 Administrative Data,2005,2026-12-03,
+roodman2019,https://doi.org/10.1177/1536867x19830877,W2891445448,Fast and wild: Bootstrap inference in Stata using boottest,2019,2026-12-03,"WRE details (several endogenous regressors; restricted LIML; equal-tailed p-value for IV) read in the CREATES Research Paper 2018-34 version, pure.au.dk, 2026-12-03"
+sanderson2016,https://doi.org/10.1016/j.jeconom.2015.06.004,W2108150034,A weak instrument F-test in linear IV models with multiple endogenous variables,2015,2026-12-03,OpenAlex year 2015 is online first; issue 190(2) of 2016 in Crossref
+staiger1997,https://doi.org/10.2307/2171753,W2165144879,Instrumental Variables Regression with Weak Instruments,1997,2026-12-03,
+windmeijer2024,https://doi.org/10.1016/j.jeconom.2021.03.007,W3154244264,"Testing underidentification in linear models, with applications to dynamic panel and asset pricing models",2021,2026-12-03,OpenAlex year 2021 is online first; issue 240(2) of 2024 in Crossref

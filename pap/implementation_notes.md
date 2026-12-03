@@ -804,3 +804,104 @@ before the results commit. (4) The layout of the real `tbEstabelecimento` (the c
   1.75-2.59; rho = 0.01 (intra-municipality correlation of the outcome), nonprofit 1.43-2.11, for-profit 4.74-6.99,
   OSS 14.9-21.9. Path 1 (risk adjustment): 0.09-0.25 for all contrasts (municipality fixed effects absorb rho). The
   power of path 2 depends strongly on rho, which no outcome was read to estimate; the plan reports both.
+
+## 03/12/2026: pre-analysis plan (`pap/pap.tex`, `pap/refs.bib`, `pap/refs_verificacao.csv`)
+
+Written after the first stage and power on real data (entry above) and before any outcome is read; the plan is
+deposited on Zenodo by the author after review (DOI to come). It records the author's decisions 1-7 (OSS in the IV,
+weak-instrument rule, Charlson rule, OSS list from official documents, termos de colaboracao, strict OSS dates with two
+checks, the list with its gaps), each rule stated before its result, and fixes the following, ruled by the controller
+on 03/12/2026 and shown to the author with the draft:
+
+- R1 Outcomes. Primary: death in hospital, `MORTE` = 1. Secondary: transfer out, `COBRANCA` = 31 ("Transferencia para
+  outro estabelecimento", TAB_SIH SAIDAPERM.CNV, read 03/12/2026); length of stay, `DIAS_PERM` (days), over all
+  admissions of the sample, read with death, never on survivors.
+- R2 Secondary outcomes: path 2, pooled, the two primary contrasts, Holm across the two within each outcome.
+- R3 OSS against public: exploratory, clustered t, no multiplicity adjustment, with the power caveat.
+- R4 Per condition: for each primary contrast a family of four, Holm within it; secondary.
+- R5 Holm on the two primary contrasts at a family-wise 5% (first step 2.5%).
+- R6 WRE check on the two primary contrasts: B = 9,999, Rademacher weights by residence municipality, null imposed,
+  2SLS t (Davidson and MacKinnon 2010; Roodman et al. 2019); if WRE and clustered t fall on different sides of the Holm
+  threshold, both are reported; the registered inference stays the clustered t.
+- R7 Checks (final list): covid years; health region x year; capitals excluded; capable minimum 6 and 24; death or
+  transfer; elective admissions included; Charlson of all secondary diagnoses; two-type design; the OSS checks of
+  decisions 5 and 6 (contratos only, doubtful months out, continuous management); own-municipality admissions on path
+  1 only. The spec's "patients transferred in excluded" is dropped: the public SIH files have no source-of-admission
+  field and no patient identifier.
+- R8 Path 1: the specification of `code/08_poder.py` (municipality and month-of-admission effects, patient groups,
+  clustered by residence municipality), reported beside path 2 for every contrast.
+- R9 Resources: descriptive; inputs of `code/09_recursos.py` (not yet run) and, in Phase 2, admissions, survivors,
+  patient-days and value paid per hospital and year from the RD files of all diagnoses; hours apportioned by the SUS
+  share of beds; case-mix controls; check with SUS share >= 90%.
+- R10 Theory with rival predictions (Hansmann; Glaeser and Shleifer; Hart, Shleifer and Vishny; Duggan; Eggleston et
+  al.; Jones), Brazilian evidence (Martins et al. 2004; Machado et al. 2016; Cordeiro and Martins 2018), OSS
+  evaluations (Coube, Fontes and Rocha; IEPS note 39), design precedent (McClellan et al. 1994) and what 2SLS
+  identifies with three types (Kirkeboen et al. 2016).
+- R11 Exclusion restriction stated plainly; `d_qualquer` aimed at travel time; estimates local.
+- R12 Power: the pooled table of `results/08_poder.csv` at alpha 0.025, base rates 8-20%, rho 0 and 0.01, path 2
+  (three and two types) and path 1, with the plain-words reading of rho.
+
+**Choices made while writing the plan** (not settled by the spec, the decisions or R1-R12; listed for the author):
+1. Rule 2 is applied in the design chosen by Rule 1 (the OSS rule first, then the F of the private types). The real
+   F make the order immaterial.
+2. Path 1 keeps admissions whose residence code is not blank but is not a municipality, as their own group of the
+   municipality effects (5,588 groups), as `08_poder.py` did (open in the power entry of 30/11/2026).
+3. OSS check (a), contratos only: months under a termo de colaboracao take the hospital's CNES type, as months outside
+   a window do under the strict rule. Check (b): doubtful months (`oss_duvida`) are treated as an undefined type, so
+   their admissions leave the sample and, by the majority-of-months rule of `04_distancias.py`, a hospital doubtful in
+   most months of a year is not a candidate for that year's distances. In (a), (b) and (c) types, distances,
+   instruments and sample are rebuilt (Phase 2 code; `06_amostra.py` does not read the OSS flags yet).
+4. Checks 1-9 are reported on path 2 for the primary and OSS contrasts (pooled), with their first-stage F where the
+   instruments or sample change; a check with F below 10 is reported as weak and does not change the main design.
+5. Path 1 estimates have clustered intervals and unadjusted p-values and decide no hypothesis; Holm-adjusted p-values
+   are reported for the families; each estimate is shown beside the mean outcome in public hospitals.
+6. The WRE follows Roodman et al. (2019, CREATES working-paper version read 03/12/2026): the null fit by restricted
+   LIML (efficient first stages), restricted structural and first-stage residuals multiplied by the same Rademacher
+   weight per municipality, 2SLS clustered t on each sample, and the equal-tailed p-value, which they recommend for IV
+   (bias toward OLS makes the distribution asymmetric). Their WRE allows several endogenous regressors.
+7. Resources: the spec's "horas divididas pela fatia SUS dos leitos" is written as an apportioning (hours attributed
+   to SUS patients = hours x SUS share of beds), the only reading under which a private hospital's non-SUS staff time
+   is removed. SUS beds per admission and per survivor are added (spec, section 2). Hospital-year type = type held in
+   most months (as for distances); weights = SUS admissions; standard errors clustered by hospital; value paid in
+   nominal reais (state x year effects absorb the price level).
+8. The plan lists, among what the author had seen, the scripts' printed reports (including the median distances by
+   type, year and condition printed by `04_distancias.py`), to disclose more rather than less.
+
+**References.** Every DOI was checked in OpenAlex and Crossref on 03/12/2026 (`pap/refs_verificacao.csv`). Holm
+(1979) has no working DOI (10.2307/4615733 returns 404 at doi.org; cited by its JSTOR stable URL). The study the design
+cites as "Coube and Rocha (2025)" is Coube, Fontes and Rocha, "Public Services Under Private Management" (2025 working
+paper; Quarterly Journal of Economics 141(3), 2026), cited in its published form; IEPS technical note 39 (2025) is by
+the same authors and was checked on the IEPS site (not in OpenAlex or Crossref). McClellan, McNeil and Newhouse (1994):
+OpenAlex and Crossref list only the first author; the three authors come from PubMed 8078163. The numbers quoted from
+Martins et al. (2004), Machado et al. (2016) and Cordeiro and Martins (2018) were read in their abstracts or full texts
+(Europe PMC).
+
+**Number check.** A script (outside the repository) compared every number of the plan that comes from
+`results/07_exclusoes.csv`, `results/07_primeiro_estagio.csv` and `results/08_poder.csv` with the files (44
+comparisons, all equal); the others were checked by hand against this file and `data/oss/README.md`.
+
+**Review fixes (03/12/2026, controller's rulings on the plan review).** The plan now reports the whole 3×3 matrix of
+own and cross first-stage coefficients (main, pooled; Table 3) and reads it for the next-best condition of Kirkeboen et
+al.: the compliers of the nonprofit and for-profit instruments come mostly from public hospitals (the fall in public use
+is 87% and 91% of the own effect), the OSS instrument draws mostly from nonprofit hospitals (88%), and z_lucrativo
+raising OSS use (p = 0.005) is hard to reconcile with monotonicity; an interpretation rule says the OSS 2SLS coefficient
+is not read as OSS against public (path 1 gives that contrast, risk-adjusted). The admission margin is named under
+independence and registered as Check 12, a diagnostic that reads no outcome (Phase 2 code, run before any outcome is
+read): admissions per 1,000 residents by residence municipality, condition and year regressed on the three
+instruments with the municipal controls and state × year effects, each cell weighted by its population, clustered by
+municipality, one regression per condition; a coefficient significant at 5% marks that condition's IV estimates as
+possibly including selection at admission, nothing is dropped, and if any condition is flagged the pooled H1/H2
+estimates are reported again without it, as a check beside the registered (primary) ones. Check 11 uses the four-character diagnosis (`diag4`) in both paths (Phase 2 code; the main
+specification keeps `diag3`, with which the registered first stage was computed). Cordeiro and Martins (2018) are
+reported with both measures. The equal-tailed WRE p-value is kept (Roodman et al. recommend it for IV); the WRE is Phase
+2 code tested on simulated outcomes. Hours × SUS share is kept, with a plain example; the controller raises it with the
+author. Rule dates cite commits of the public repository, all of 30/11 (checked by the controller with git show): d546d0e
+(code/04_distancias.py) and 42d917e (notes) for Rule 1, 42d917e for Rule 2, a921b78 (code/06_amostra.py docstring) for
+the 80% branch of Rule 3; the "otherwise none" branch of Rule 3 was the author's decision of 30/11, first written in the
+repository on 3/12. Under the OSS instrument the implied public coefficient is also positive (+0.0022 points per km,
+about 15% of the own effect, untested), stated as a second sign hard to reconcile with monotonicity. Missing or invalid
+outcomes are dropped from that outcome's estimates and counted; `DIAS_PERM` is not trimmed. Smaller wording fixes
+follow the review; `refs_verificacao.csv` gains a final `nota` column for the verification notes.
+
+On 3 December 2026 the author approved the plan's choices (rulings R1-R12 and the checks added after review) and
+confirmed that hours attributed to SUS patients are the hospital's hours times the SUS share of its beds.

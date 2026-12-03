@@ -8,6 +8,8 @@ Caio A. F. Cunha (ORCID 0009-0008-2153-901X)
 
 **Status:** Phase 1: data and pre-analysis plan, in progress.
 
+**Pre-analysis plan:** `pap/pap.tex` (compile with `latexmk -pdf pap.tex` inside `pap/`); Zenodo DOI to come.
+
 ## Layout
 
 - `code/`: analysis scripts.

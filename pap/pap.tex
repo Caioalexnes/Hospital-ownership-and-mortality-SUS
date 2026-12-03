@@ -1,0 +1,247 @@
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=2.5cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+\usepackage[authoryear,round]{natbib}
+\setlist{itemsep=1pt,topsep=3pt}
+\setlength{\bibsep}{1pt}
+\renewcommand{\bibfont}{\footnotesize}
+\setlength{\emergencystretch}{2em}
+\newcommand{\todo}[1]{\textbf{[#1]}}
+\newcommand{\arq}[1]{\texttt{#1}}
+
+\title{Hospital Ownership and In-Hospital Mortality of SUS Patients\\[6pt]
+\large Pre-Analysis Plan}
+\author{Caio A. F. Cunha\\ \small Independent researcher, ORCID 0009-0008-2153-901X}
+\date{Version 1.0 \quad 3 December 2026 \quad \todo{DOI}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent Brazil's Unified Health System (SUS) pays public, private nonprofit and private for-profit hospitals the same fee for the same admission. This plan specifies, before any death is linked to the type of hospital, how I will estimate whether adult SUS patients admitted urgently for acute myocardial infarction, stroke, heart failure or pneumonia die in hospital more or less often in nonprofit or for-profit hospitals than in public ones. The main design instruments the type of hospital with the distance from the patient's municipality to the nearest capable hospital of each type, relative to the nearest public one, on 8.3 million admissions of 2015--2019 and 2022--2025. By rules fixed before the first stage was computed, and computed without any outcome, the instruments pass the registered threshold (conditional $F$ of 125.9 and 139.7 against 10), so this design is the main one and risk adjustment is its comparison. Public hospitals managed by social health organizations (OSS) are a third instrumented type and an exploratory contrast. The plan also fixes the tests, secondary outcomes, checks, power and a descriptive comparison of resources.
+\end{abstract}
+
+\section{Purpose and status of this plan}\label{sec:status}
+
+This document pre-specifies the analysis of a paper on whether in-hospital mortality of SUS patients differs between public, nonprofit and for-profit hospitals. It is deposited on Zenodo (\todo{DOI}), and its text and the Phase~1 code are frozen in the tag \arq{pap-v1.0} of the public repository \citep{cunha2026sus}, before any death, transfer or length of stay is linked to the type of hospital or to distance. The Phase~2 code that the plan describes (outcome estimation, the wild bootstrap, the checks that need new samples, distances or specifications, the resource denominators) is committed before it runs, and its results in a separate commit; any deviation will be reported in the paper with its reason. The choices made while writing the code are in \arq{pap/implementation\_notes.md} (``the notes'', cited by date). Every number from the data comes from a results file or from the notes, named where it appears; the numbers of published studies come from the papers cited. The repository holds the code (Python with numpy, pandas, scipy and statsmodels), the source and checksum of every data file, the OSS list with the source of every row, the results of Phase~1 and, in its README, the order of the runs.
+
+\paragraph{What the author had seen before writing the plan.}
+\begin{enumerate}[label=(\alph*)]
+\item An unpublished essay by the author, \textit{Dinheiro dos Outros nos Outros} \citep{cunha2026essay}. It reviews published studies of in-hospital mortality by hospital ownership in Brazil, among them \citet{machado2016}, \citet{cordeiro2018}, studies of sepsis in intensive care units and studies of covid-19 admissions; concludes that no severity-adjusted study found the public hospital better; and predicts that a SUS patient of the same severity dies more often in a public hospital (its prediction P4), which this paper tests. It reports no computation of its own from SIH data. Section~\ref{sec:hipoteses} gives the evidence on both sides, including a severity-adjusted study that found public hospitals better.
+\item[(a$'$)] The published studies cited in Section~\ref{sec:hipoteses}, whose results are summarized there, and the OSS evaluations \citep{coube2026,ieps2025}, which find that OSS management raised hospital production and efficiency without adverse effects on hospital quality.
+\item The data of Section~\ref{sec:dados}, downloaded and reduced, and the reports the scripts print (counts of rows and codes; the median distance to each type by year and condition), among them the admissions per hospital, condition and year, which define the capable hospitals, the counts of hospitals by type, and the sample counts and exclusions (Table~\ref{tab:amostra}).
+\item The official layouts and code tables (IT SIH/SUS 1603, TAB\_SIH, IT CNES 1706, TAB\_CNES) and a test reduction of the files of Acre, used to confirm the codes of \arq{CAR\_INT}, \arq{SEXO}, \arq{IDENT}, \arq{COD\_IDADE} and \arq{TPDISEC}. In Acre, elective admissions were 43\% of pneumonia, 27\% of heart failure, 22\% of stroke and 15\% of AMI admissions; nationally, 4--7\% of the four-condition admissions each year (notes, 3 December 2026).
+\item The type of the secondary diagnoses (\arq{TPDISEC}): every valid diagnosis in \arq{DIAGSEC1}--\arq{9} is typed in every year (100\%), 22--30\% of them as acquired during the stay, with about 0.2 typed secondary diagnoses per admission (notes, 3 December 2026).
+\item The list of hospitals managed by OSS and the documents behind it (Section~\ref{sec:oss}).
+\item The first stage, with its cross-effects, and the power table, which use no outcome (Tables~\ref{tab:primeiro}, \ref{tab:cruzado} and~\ref{tab:poder}, with their files).
+\item Nothing else. Death, the reason for discharge (which codes transfers), length of stay, discharge date, days in intensive care and value paid are written by the reduction (\arq{code/01\_sih.py}) to separate files (\arq{desfechos\_<year>}), which no script has opened since. They stayed on the author's computer; only the files without outcomes went to the machine that computed the first stage and the power. They were never tabulated, plotted or merged with the type of hospital or with distance.
+\end{enumerate}
+
+\section{Question and hypotheses}\label{sec:hipoteses}
+
+Does a SUS patient admitted urgently for the same condition have a different chance of dying in hospital depending on whether the hospital is public, private nonprofit (\textit{filantr\'opico}) or private for-profit? The SUS pays the three types the same table for the same admission, and its hospital records (SIH) cover only the admissions it pays, so the payer and the fee are held fixed. What differs is who runs the hospital and with what incentives: a public hospital cannot close and earns no profit; a nonprofit can fail but cannot distribute a surplus; a for-profit can distribute profits and can fail. The two private types are kept apart because their incentives differ. Public hospitals managed by an OSS (\textit{organiza\c{c}\~ao social de sa\'ude}) are owned by the state and run by a private nonprofit organization under a contract it can lose, hiring under private labor law; they are a type of their own (Section~\ref{sec:oss}), outside the primary contrasts. Evaluating OSS as a policy is not a goal; \citet{coube2026} do it, as does the technical note of \citet{ieps2025}.
+
+\paragraph{Rival predictions.} Where patients cannot judge quality, the nonprofit's constraint against distributing a surplus removes part of the gain from skimping on it \citep{hansmann1980}, and nonprofit status can commit an entrepreneur to weaker incentives to cut costs at the expense of quality \citep{glaeser2001}. A private owner has stronger incentives than a government employee both to improve quality and to cut costs, and where quality cannot be contracted the cost cutting can lower it \citep{hart1997}; under a fixed fee, a for-profit hospital keeps whatever it saves on an admission. In California, nonprofit hospitals responded to a change in financing as for-profit ones did, while public hospitals differed because of their soft budget constraint \citep{duggan2000}; a public hospital whose deficits are covered has a weaker incentive to perform but also less pressure to cut costs. In the United States, whether for-profit or government hospitals show higher mortality than nonprofit ones depends on the data, period and region of the study \citep{eggleston2008}. Nonprofits, and OSS that depend on one public contract, may also drift from their mission as they pursue revenue \citep{jones2007}, a mechanism this paper does not test. The essay's prediction P4 (public worse than both private types at equal severity) motivates the question; theory gives no single sign, and the tests are two-sided.
+
+\paragraph{Brazilian evidence.} It is mixed, and it adjusts only for what the records show. Around Ribeir\~ao Preto in 1996--1998, adjusted mortality of cardiovascular and respiratory admissions was lower in public than in private hospitals \citep{martins2004}. Among 852,864 adult admissions for the same four conditions (with slightly different ICD-10 lists) in S\~ao Paulo and Rio Grande do Sul in 2008--2010, the odds ratios of death against public hospitals (0.78 nonprofit, 0.85 for-profit) had 95\% intervals including 1 \citep{machado2016}. Among older SUS patients with circulatory diseases in the Southeast in 2011--2012, the risk-adjusted mortality rate was 11.1\% in for-profit, 12.3\% in nonprofit and 14.4\% in public hospitals, but the standardized mortality ratio ranked them 103.3 (nonprofit), 116.4 (public) and 118.2 (for-profit) \citep{cordeiro2018}. To my knowledge no Brazilian study comparing public, nonprofit and for-profit hospitals is national and recent outside covid-19 admissions, and none addresses severity that the records do not show. This paper uses relative distance as an instrument, as \citet{mcclellan1994} did for the treatment of myocardial infarction, with national data.
+
+\paragraph{Hypotheses.} For adult SUS patients admitted urgently for acute myocardial infarction (AMI), stroke, heart failure or pneumonia, pooled: \textbf{H1}, the probability of dying in hospital differs between nonprofit and public hospitals; \textbf{H2}, it differs between for-profit and public hospitals. Both are two-sided, with Holm's correction between them. The contrasts in each condition and for the secondary outcomes are secondary; the OSS contrast is exploratory. The paper measures neither the total cost of public hospitals, which includes their own budget outside the SUS table, nor mortality after discharge.
+
+\section{Data}\label{sec:dados}
+
+The reduced admission files (RD) of the SIH/SUS \citep{datasussih}, 27 states, processing months January 2015 to June 2026 (3,726 files; the months of 2026 keep the admissions of late 2025 billed in 2026, which would otherwise be selected by length of stay and death). The CNES \citep{datasuscnes}: monthly establishment files of 2015--2025 (3,564), bed and professional files of each June (297 each), and the database dumps of June 2017 and June 2025 for coordinates. Municipal seats and coordinates \citep{ibgelocalidades}, population and the 2022 Census urban share \citep{ibgesidra}, the 2010 human development index \citep{ipeadataidhm}, and the health regions of the June 2026 territorial base for all years \citep{datasusterritorio}. The 7,891 files (16.4 GB) match their SHA-256 checksums (\arq{DATA\_SHA256SUMS.txt}); the codes used were confirmed against TAB\_SIH and TAB\_CNES (notes, 3 December 2026).
+
+The reduction (\arq{code/01\_sih.py}) keeps normal admission authorizations (\arq{IDENT} 1; continuation and long-stay authorizations repeat the number of the admission they continue) with a principal diagnosis in the four conditions, one row per authorization number (\arq{N\_AIH}), from its latest processing month; no number repeats within or across years. It writes the admission's identifiers, places, CNES, age, sex, diagnoses (with the type of each secondary one), character and date to a base file, and \arq{MORTE} (death), \arq{COBRANCA} (reason for discharge), \arq{DIAS\_PERM} (length of stay), \arq{DT\_SAIDA}, \arq{UTI\_MES\_TO} (days in intensive care) and \arq{VAL\_TOT} (value paid) to a separate, sealed file, which Phase~2 joins to the sample by \arq{N\_AIH}, one to one. A hospital is placed at its coordinate in the June 2025 CNES dump, else in the June 2017 dump (517,570 and 4,308 usable establishment coordinates), else at its municipality's seat; a patient at the seat of the municipality of residence. The postal code is not used: deciding after seeing it whether it is reliable would be a choice made with the data. There are 5,571 municipalities, 27 of them capitals (notes, 3 December 2026).
+
+\subsection{Hospitals managed by OSS}\label{sec:oss}
+
+OSS management cannot be identified or dated in the CNES: the fields that once recorded it are blank from 2016, and OSS hospitals keep a public legal nature (notes, 3 December 2026). The list (\arq{data/oss/}) was built from official documents (contract lists, official gazettes, audit courts, contracts), each row with its source, under rules the author set on 3 December 2026, before the first stage was computed. A hospital is OSS when a document shows it run by a private nonprofit organization under a \textit{contrato de gest\~ao}, or under a \textit{termo de colabora\c{c}\~ao} (Law 13,019/2014) that succeeds one with the same kind of manager; the instrument is recorded. Dates follow a strict rule: OSS only in the months the documents cover (a start known by its year counts from December, an end known by its year up to January); outside these windows the hospital takes its CNES type. The list goes ahead with its gaps: 177 windows for 163 hospitals, plus 42 hospitals with a sign of OSS management but no date or only unofficial sources; 11 hospitals documented for all of 2015--2025; strongest in S\~ao Paulo (58 hospitals), Bahia (25), Goi\'as (22), Rio de Janeiro (22) and Pernambuco (15); thin in Cear\'a, Piau\'i and Par\'a; none found with an official source in ten states (\arq{data/oss/README.md}). An OSS hospital not listed, or outside its window, counts as public, so where the list is thin the public group contains some OSS hospitals. Checks 8 and 9 vary the definition.
+
+\section{Population, types of hospital and samples}\label{sec:amostra}
+
+\paragraph{Population} (\arq{code/06\_amostra.py}). SUS admissions (\arq{IDENT} 1) in all of Brazil with a principal diagnosis of AMI (ICD-10 I21--I22), stroke (I60--I64), heart failure (I50) or pneumonia (J12--J18), the same four conditions as \citet{machado2016}, with slightly different ICD-10 lists; age 18 or more; urgent (\arq{CAR\_INT} other than 01, which is elective); admitted in 2015--2025; valid sex. The main analysis uses 2015--2019 and 2022--2025; 2020--2021 enter only a check, because pneumonia and hospital occupancy changed in nature with covid-19.
+
+\paragraph{Type of hospital} (\arq{code/02\_hospitais.py}), in the month of admission, from the legal nature in the CNES (\arq{NAT\_JUR}, or the older \arq{NATUREZA} where it is blank or invalid), by the CONCLA/IBGE table: public administration (1xxx) is public; business entities (2xxx) are for-profit, except public and mixed-capital companies (2011, 2038), public because the state owns them; nonprofit entities (3xxx) are nonprofit; other codes are undefined. A hospital-month inside an OSS window is OSS. A month missing from the CNES files takes the same hospital's nearest month within three months.
+
+\paragraph{Samples} (Table~\ref{tab:amostra}). No admission lacked a CNES record, a defined type, a distance or an instrument; every type had a capable hospital in every year and condition. Path~2 uses the instrumental-variables (IV) sample of the main years, less missing values and singletons of the fixed effects (none): 8,308,054 admissions from 5,566 residence municipalities, the first-stage sample. Phase~2 uses exactly this sample, less admissions whose outcome is missing or invalid (Section~\ref{sec:desfechos}), which are counted. Path~1 uses the whole population of the main years, 8,328,232 admissions; a residence code that is not blank but is not a municipality is its own group of the municipality effects (5,588 groups), as in the power computation.
+
+\begin{table}[!htbp]\centering\small
+\caption{From the reduced admission files to the analysis samples}\label{tab:amostra}
+\begin{tabular}{lr}
+\toprule
+Step & Admissions \\
+\midrule
+Four-condition admissions read (\arq{IDENT} 1, processing years 2015--2026) & 13,463,209 \\
+\quad less: age missing / under 18 & 1 / 2,551,488 \\
+\quad less: elective (\arq{CAR\_INT} 01) / admitted outside 2015--2025 & 583,059 / 503,544 \\
+\quad less: invalid date or sex, no CNES record, undefined type & 0 \\
+Population, 2015--2025 & 9,825,117 \\
+\quad less: residence code not in the municipality table & 19,557 \\
+\quad less: municipality without coordinates / covariate missing & 101 / 615 \\
+IV sample, 2015--2025 (three-type and two-type designs) & 9,804,844 \\
+\midrule
+Path 2, main years (IV sample) & 8,308,054 \\
+Path 1, main years (population) & 8,328,232 \\
+\bottomrule
+\end{tabular}
+\par\smallskip\raggedright\footnotesize Filters in the order of the code; filters that removed nothing are omitted or grouped. Up to the IV sample: \arq{results/07\_exclusoes.csv}; path~2: \arq{results/07\_primeiro\_estagio.csv} (main specification; AMI 1,146,692, stroke 1,939,944, heart failure 1,738,792, pneumonia 3,482,626); path~1: \arq{results/08\_poder.csv}. Main years: 2015--2019 and 2022--2025.
+\end{table}
+
+\section{Outcomes}\label{sec:desfechos}
+
+The primary outcome is \textbf{death in hospital} (\arq{MORTE} = 1). The secondary outcomes are \textbf{transfer to another hospital} (\arq{COBRANCA} = 31, ``Transfer\^encia para outro estabelecimento'' in SAIDAPERM.CNV of TAB\_SIH, read on 3 December 2026), because a hospital that transfers more ``dies less'' in the record, and \textbf{length of stay} (\arq{DIAS\_PERM}, days) over all admissions of the sample: a death ends a stay, so it is read with death, and it is not estimated on survivors, which would condition on an outcome. Binary outcomes are in percentage points. Admissions with a missing or invalid \arq{MORTE}, \arq{COBRANCA} or \arq{DIAS\_PERM} are dropped from that outcome's estimates and counted; \arq{DIAS\_PERM} is not trimmed or winsorized. Days in intensive care are neither outcome nor control, since their use follows admission; the value paid enters only Section~\ref{sec:recursos}. The files have no patient identifier, so a transferred patient is two admissions: the first ends in a transfer, and a later death is the receiving hospital's.
+
+\section{Choice of the main design}\label{sec:regra}
+
+The author fixed three rules on 30 November 2026, before the first stage was computed on 3 December 2026. In the public repository, Rule~1 is recorded in commits \arq{d546d0e} (the two-type design in \arq{code/04\_distancias.py}) and \arq{42d917e} (the notes), Rule~2 in the notes (commit \arq{42d917e}) and the 80\% branch of Rule~3 in the docstring of \arq{code/06\_amostra.py} (commit \arq{a921b78}), all of 30 November; the ``otherwise none'' branch of Rule~3 was the author's decision of 30 November, first written in the repository on 3 December. The first stage uses where the patient lives and which hospital the patient went to, never an outcome.
+\begin{enumerate}[label=Rule \arabic*.,leftmargin=4.2em]
+\item \textbf{OSS in the IV.} If the conditional $F$ of the OSS type (pooled sample, main specification) is below 10, OSS hospitals join public ones in a two-type IV and the OSS contrast comes from path~1 only; otherwise OSS is a third endogenous type with its own instrument.
+\item \textbf{Weak instruments.} In the design chosen by Rule~1, path~2 (IV) is the main design if the conditional $F$ of \emph{both} the nonprofit and the for-profit type is at least 10 on the pooled sample, main specification; otherwise path~1 (risk adjustment) is the main design for both contrasts and every condition, and path~2 is reported.
+\item \textbf{Comorbidity.} If at least 80\% of the valid secondary diagnoses in \arq{DIAGSEC1}--\arq{9} have their type filled in every year, the main specification controls for the Charlson index of pre-existing diagnoses only (\arq{charlson\_pre}); otherwise for none. The index of all secondary diagnoses is a check.
+\end{enumerate}
+The $F$ is the cluster-robust conditional $F$ of \citet{sanderson2016} in its Wald form, $F_j=\min_\delta(\hat\pi_j-\hat\Pi_{-j}\delta)'\hat V^{-1}(\hat\pi_j-\hat\Pi_{-j}\delta)/(k-p+1)$, with $\hat\pi_j$ and $\hat\Pi_{-j}$ the first-stage coefficients of type $j$ and of the other types on the $k$ instruments, $p$ endogenous types, and $\hat V$ clustered by residence municipality from the unrestricted first-stage residuals (\arq{code/comum.py}). Its score form, a two-step Hansen $J$ weighted by the restricted residuals \citep{windmeijer2024}, is reported beside it. The threshold of 10 comes from the homoskedastic case \citep{staiger1997}; under clustering, the derived counterpart for one endogenous regressor is the effective $F$ of \citet{montielolea2013}, with its own critical values. Applying 10 to a cluster-robust Wald $F$ is common practice, not a derived threshold.
+
+\paragraph{Results} (Table~\ref{tab:primeiro}). The OSS $F$ is 74.8, so OSS is a third endogenous type. The nonprofit and for-profit $F$ are 125.9 and 139.7, so path~2 is the main design, for every contrast and condition. Every $F$ in the file exceeds 10; the smallest is 11.6 (OSS, health region $\times$ year, pooled). On the pooled sample, a public hospital one kilometer farther relative to the nearest hospital of a type raises the probability of being treated in that type by 0.187 percentage points for nonprofit, 0.045 for for-profit and 0.014 for OSS hospitals (each $p<10^{-18}$); each type's own coefficient is positive in every specification and sample ($p\le0.0007$). Table~\ref{tab:cruzado} gives the whole matrix of own and cross effects, read in Section~\ref{sec:estimacao}. Every valid secondary diagnosis has its type filled in every year, so the main specification uses \arq{charlson\_pre}; the specification without Charlson in the table is the one Rule~3 would have chosen below 80\%, not a check. The rules are not revisited after the outcomes are read.
+
+\begin{table}[!htbp]\centering\small
+\caption{First stage: conditional $F$ by specification and sample}\label{tab:primeiro}
+\begin{tabular}{llrrrrrrr}
+\toprule
+ & & & \multicolumn{3}{c}{Wald form (rule)} & \multicolumn{3}{c}{Score form} \\
+\cmidrule(lr){4-6}\cmidrule(lr){7-9}
+Specification & Sample & Admissions & NP & FP & OSS & NP & FP & OSS \\
+\midrule
+Main & pooled & 8,308,054 & 125.9 & 139.7 & 74.8 & 429.3 & 111.9 & 88.7 \\
+Main & AMI & 1,146,692 & 211.3 & 100.4 & 99.0 & 176.6 & 74.7 & 84.0 \\
+Main & stroke & 1,939,944 & 219.8 & 82.5 & 107.4 & 274.1 & 75.2 & 87.7 \\
+Main & heart failure & 1,738,792 & 237.6 & 137.1 & 86.4 & 332.6 & 101.3 & 75.5 \\
+Main & pneumonia & 3,482,626 & 242.7 & 89.8 & 66.3 & 375.7 & 74.3 & 57.6 \\
+\addlinespace
+Health region $\times$ year & pooled & 8,308,054 & 45.7 & 188.8 & 11.6 & 456.5 & 146.4 & 33.6 \\
+Covid years included & pooled & 9,804,844 & 123.8 & 127.5 & 68.0 & 418.7 & 103.2 & 81.9 \\
+Without Charlson & pooled & 8,308,054 & 125.7 & 141.1 & 75.1 & 429.6 & 112.9 & 88.9 \\
+Two types & pooled & 8,308,054 & 123.8 & 157.3 & -- & 434.3 & 130.5 & -- \\
+\bottomrule
+\end{tabular}
+\par\smallskip\raggedright\footnotesize Source: \arq{results/07\_primeiro\_estagio.csv} (\arq{principal}, \arq{regiao\_saude\_ano}, \arq{com\_covid}, \arq{sem\_charlson}, \arq{principal\_2tipos}). NP nonprofit, FP for-profit; clustered by residence municipality (5,563--5,566 municipalities). The per-condition values of the checks are in the same file; their smallest is 20.0 (OSS, health region $\times$ year, pneumonia).
+\end{table}
+
+\begin{table}[!htbp]\centering\small
+\caption{First stage, main specification, pooled: effect of one kilometer of each instrument on the use of each type (percentage points; $p$-values in parentheses)}\label{tab:cruzado}
+\begin{tabular}{lrrr}
+\toprule
+Use of & $z^F$ (nonprofit nearer) & $z^L$ (for-profit nearer) & $z^O$ (OSS nearer) \\
+\midrule
+Nonprofit & 0.1870 ($1\times10^{-27}$) & $-0.0082$ (0.11) & $-0.0124$ (0.002) \\
+For-profit & $-0.0165$ (0.0006) & 0.0453 ($8\times10^{-37}$) & $-0.0038$ (0.14) \\
+OSS & $-0.0078$ (0.0001) & 0.0042 (0.005) & 0.0141 ($9\times10^{-19}$) \\
+Public (implied) & $-0.1628$ & $-0.0413$ & 0.0022 \\
+\bottomrule
+\end{tabular}
+\par\smallskip\raggedright\footnotesize Source: \arq{results/07\_primeiro\_estagio.csv} (\arq{principal}, \arq{conjunta}; coefficients times 100), clustered by residence municipality. The four type indicators sum to one, so the public coefficient is minus the sum of the other three; it has no $p$-value in the file.
+\end{table}
+
+\section{Estimation}\label{sec:estimacao}
+
+\paragraph{Instruments} (\arq{code/04\_distancias.py}). A hospital is capable of treating a condition in a year if it had at least 12 urgent adult admissions of that condition in that year; its type for the distances is the one it held in most months of the year; hospitals of undefined type are not candidates. For residence municipality $m$, condition $c$ and year $t$, $d^{k}_{mct}$ is the great-circle distance in kilometers from the seat of $m$ to the nearest capable hospital of type $k\in\{P,F,L,O\}$ (public, nonprofit, for-profit, OSS) anywhere in Brazil, and $d^{\mathrm{any}}_{mct}$ to the nearest of any type. The instruments are $z^{k}_{mct}=d^{P}_{mct}-d^{k}_{mct}$, $k\in\{F,L,O\}$, larger when a hospital of type $k$ is nearer than a public one; in the two-type design (Check~8), $d^{P\cup O}_{mct}-d^{k}_{mct}$, $k\in\{F,L\}$.
+
+\paragraph{Path 2, the main design: two-stage least squares.} For admission $i$ of a patient living in municipality $m$ of state $s$, with condition $c$, admitted in year $t$,
+\[
+y_i=\beta_F F_i+\beta_L L_i+\beta_O O_i+w_{mct}'\delta+x_i'\gamma+\mu_{st}+\varepsilon_i ,
+\]
+where $F_i$, $L_i$, $O_i$ indicate a nonprofit, for-profit or OSS hospital (public is the reference), instrumented by $z^F_{mct}$, $z^L_{mct}$, $z^O_{mct}$ in a linear first stage with the same controls: $x_i$, the patient's age band (18--29, 30--39, \dots, 90+), sex, three-character principal diagnosis and Charlson category (0, 1, 2, 3+), absorbed as fixed effects; $w_{mct}$, the municipality's $d^{\mathrm{any}}_{mct}$ (km), log population in the year, urban share (2022) and development index (2010); $\mu_{st}$, residence state $\times$ year effects. The Charlson index (ICD-10 coding of \citealp{quan2005}, weights of \citealp{charlson1987}, as transcribed by \citealp{gasparini2018}) counts only pre-existing diagnoses and leaves out the admission's own condition, whose presence as a secondary diagnosis reflects coding. There are no residence-municipality effects: the instruments vary only by municipality, condition and year, and with those effects identification would come only from changes in the hospitals near each municipality, a different and weaker design; the design is a cross-sectional comparison across places, as in \citet{mcclellan1994}, here within state and year. Nothing measured after admission is a control. The pooled sample stacks the four conditions, each with its own instruments; per-condition estimates use the same equation on one condition. The estimator (\arq{code/05\_estimadores.py}, \arq{iv}) was checked on simulated outcomes and against linearmodels (notes, 30 November 2026).
+
+\paragraph{Identifying assumptions.} \emph{Exclusion:} the relative distance must affect death only through the type of hospital, given the distance to the nearest capable hospital of any type, the state $\times$ year effects and the municipal controls. For AMI and stroke, where time matters, travel time is the main threat; $d^{\mathrm{any}}_{mct}$ is the control aimed at it, so the instrument compares patients whose nearest hospitals are of different types, conditional on a linear control for the distance to any capable hospital. \emph{Independence:} given the controls, the relative distance must be unrelated to unrecorded severity and other causes of death; municipalities nearer a private than a public hospital may differ in income, urbanization and region, which the controls and the health region $\times$ year check address. Because the sample is admitted patients, the instruments must also not change who is admitted; this matters most for pneumonia and heart failure, where admission is more discretionary, and least for AMI and stroke; deaths before admission are not observed. Check~12 tests one implication of this margin (admission volume) without reading any outcome.
+
+\paragraph{What is identified.} Under monotonicity (bringing a type relatively nearer never makes a patient less likely to use it), each coefficient is a local effect for the patients whose type of hospital moves with geography \citep{imbens1994}, not an effect for all patients. With three types and three instruments a further condition is needed \citep{kirkeboen2016}: the coefficient of a type compares it with public hospitals only if the patients whom its instrument moves into that type would otherwise have gone to a public hospital, not to another private type or to an OSS hospital; otherwise it mixes comparisons with the other types. The data show next-best choices only in aggregate, through the cross-effects of the first stage (Table~\ref{tab:cruzado}): under monotonicity a type brought nearer can only draw patients from the others, so the fall in each other type's use shows where its compliers came from. For the nonprofit instrument, the fall in public use is 87\% of the rise in nonprofit use (for-profit 9\%, OSS 4\%); for the for-profit instrument it is 91\%, with a fall in nonprofit use of 18\% that is not significant ($p=0.11$). The compliers of the two primary contrasts thus come mostly from public hospitals. The OSS instrument instead lowers nonprofit use by 88\% of its effect on OSS use ($p=0.002$) and for-profit use by 27\% ($p=0.14$), while public use rises slightly (by about 15\% of the own effect; untested, since the file has no $p$-value for the implied public coefficient): its compliers come mostly from nonprofit hospitals, so the OSS coefficient is not a comparison with public hospitals. Two signs are hard to reconcile with monotonicity: bringing a for-profit hospital nearer raises OSS use (0.0042 points per kilometer, $p=0.005$), and bringing an OSS hospital nearer raises public use slightly (untested).
+
+\paragraph{Path 1, the comparison: risk adjustment.} A linear probability model with residence-municipality effects, month-of-admission effects and the patient groups of path~2, clustered by residence municipality (\arq{code/05\_estimadores.py}, \arq{ajuste}, with the specification of \arq{code/08\_poder.py}):
+\[
+y_i=\beta^{\mathrm{RA}}_F F_i+\beta^{\mathrm{RA}}_L L_i+\beta^{\mathrm{RA}}_O O_i+x_i'\gamma+\alpha_m+\tau_{\mathrm{month}(i)}+u_i .
+\]
+Nothing measured after admission (intensive care, procedures, length of stay) is a control. Comparable with the literature, it is reported beside path~2 for every contrast, condition and outcome. It adjusts only for recorded severity, and the SIH records little: with about 0.2 typed secondary diagnoses per admission, most admissions have no recorded comorbidity.
+
+\section{Inference and multiple testing}\label{sec:inferencia}
+
+Standard errors are clustered by residence municipality, with the factor $G/(G-1)\cdot(N-1)/(N-K)$; $t$ statistics, $p$-values and 95\% intervals use the $t$ distribution with $G-1$ degrees of freedom ($G$ municipalities). All tests are two-sided. H1 and H2 are tested with path~2 on the pooled sample, with Holm's procedure \citep{holm1979} at a family-wise error rate of 5\%: the smaller $p$-value is compared with 2.5\% and, if it rejects, the other with 5\%. Holm-adjusted $p$-values are reported.
+
+\paragraph{Wild bootstrap check.} On simulated data with 300 municipalities, the clustered $t$ test of two-stage least squares rejected a true null at 5\% in 3.8--7.4\% of draws, plausibly because few municipalities carry the identification of each type (notes, 30 November 2026). As a check on the two primary contrasts I compute the $p$-value of the restricted efficient wild cluster bootstrap (WRE) of \citet{davidson2010}, in the form of \citet{roodman2019} for several endogenous regressors: the model is fit under the null $\beta_j=0$ by restricted limited-information maximum likelihood, which also gives efficient first stages; each bootstrap sample multiplies the restricted structural and first-stage residuals by the same Rademacher weight, drawn by residence municipality; the two-stage least squares $t$ with the clustered variance is computed on $B=9{,}999$ samples; and the $p$-value is equal-tailed (twice the smaller share of $t^*$ below or above $t$), which \citet{roodman2019} recommend for IV because bias toward OLS tends to make the distribution asymmetric. The WRE is Phase~2 code, tested on simulated outcomes before any outcome is read. If this $p$-value and the clustered-$t$ $p$-value of a primary contrast fall on different sides of its Holm threshold, both are reported and the text says so; the registered inference remains the clustered $t$.
+
+\paragraph{Secondary and exploratory estimates.} For each primary contrast, the four per-condition estimates (path~2) form a family, with Holm's procedure at 5\% within it (thresholds 1.25\%, 1.67\%, 2.5\%, 5\%). Transfer and length of stay are estimated with path~2 on the pooled sample, with Holm's procedure across the two primary contrasts within each outcome. The OSS contrast, for every outcome, is exploratory: clustered $t$, no multiplicity adjustment, with the power caveat of Section~\ref{sec:poder}. Path~1 estimates have clustered intervals and unadjusted $p$-values and decide no hypothesis. Each estimate is reported with its standard error, interval, $p$-value, admissions, municipalities and first-stage $F$, beside the mean outcome in public hospitals.
+
+\section{Checks}\label{sec:verificacoes}
+
+Checks 1--9 and 11 re-estimate path~2 and report the primary contrasts and the OSS contrast (Check~8 has none) on the pooled sample, with the first-stage $F$ where the instruments, sample or controls change (a check with $F$ below 10 is reported as weak). Check~10 is a path~1 check, Check~11 is also run on path~1, and Check~12 reads no outcome. Checks carry no multiplicity adjustment, decide no hypothesis and do not change the main design. The code of those that need samples, distances or specifications not yet built is written in Phase~2 and tested before any outcome is read.
+\begin{enumerate}[label=\arabic*.]
+\item \textbf{Covid years included} (\arq{com\_covid}, 2015--2025): guards against the exclusion of 2020--2021 driving the result.
+\item \textbf{Health region $\times$ year effects} instead of state $\times$ year (\arq{regiao\_saude\_ano}): against differences between regions of a state that go with where private hospitals are and with mortality.
+\item \textbf{Capitals excluded} (residents of the 27 capitals): against the instrument in large cities, where hospitals of every type are near and the distance from the seat says little about the patient's home.
+\item \textbf{Capable-hospital minimum of 6 and of 24} admissions instead of 12 (\arq{-{}-minimo} of \arq{04\_distancias.py}): against the arbitrary line that decides which hospitals count as alternatives.
+\item \textbf{Death or transfer} as a joint outcome (\arq{MORTE} = 1 or \arq{COBRANCA} = 31): against a hospital ``dying less'' because it transfers severe patients.
+\item \textbf{Elective admissions included} (\arq{CAR\_INT} 01 kept): the elective share by condition in Acre, 15--43\%, suggests that the character of admission may reflect coding practice, which could differ by type; the check guards against selecting the sample by it.
+\item \textbf{Charlson index of all secondary diagnoses} (\arq{charlson\_todos}, acquired ones included): against pre-existing conditions recorded as acquired.
+\item \textbf{Two types}: OSS joined to public (\arq{principal\_2tipos}; Table~\ref{tab:primeiro}): against errors in the OSS list and in its instrument, the weakest of the three, spilling into the primary contrasts.
+\item \textbf{OSS definitions} (the author's decisions of 3 December 2026), each with types, distances, instruments and sample rebuilt: (a) management contracts only: months under a \textit{termo de colabora\c{c}\~ao} take the hospital's CNES type, as months outside a window do; (b) doubtful months out: the months the documents leave open (flag \arq{oss\_duvida}: around undocumented bounds, and every month of the 42 hospitals without dated windows) are an undefined type, so their admissions leave the sample and a hospital doubtful in most months of a year is not a candidate for that year's distances; (c) continuous management: OSS from the documented start until a documented end (\arq{oss\_continuo}). The flags are in \arq{hospitais\_mes.csv.gz} (\arq{code/02\_hospitais.py}). Guards against the definition and dating of OSS management, built from documents of uneven coverage.
+\item \textbf{Patients admitted in their own municipality}, path~1 only: against differences in severity between patients who travel and patients treated where they live. It conditions on where the patient went, which the instrument moves, so it cannot be an IV check.
+\item \textbf{Four-character principal diagnosis} (\arq{diag4}, already in the sample) instead of the three-character one among the patient groups, in both paths: against severity within a three-character code (for instance the site of a myocardial infarction or the organism of a bacterial pneumonia). The main specification keeps \arq{diag3} because the registered first stage was computed with it; \arq{07\_primeiro\_estagio.py} fixes \arq{diag3}, so this check is Phase~2 code.
+\item \textbf{Admission margin} (reads no outcome; Phase~2 code, run before any outcome is read): admissions of the analysis population per 1,000 residents, by residence municipality, condition and year of the main years (every cell of the distance table with its covariates, zero where there is no admission), regressed for each condition on the three instruments with the municipal controls (distance to any capable hospital, log population, urban share and development index) and state $\times$ year effects, each cell weighted by its population, clustered by residence municipality. Guards against instruments that change who is admitted. An instrument whose coefficient on admissions per resident is significant at 5\% for a condition marks that condition's IV estimates as possibly including selection at admission, and the paper says so; nothing is dropped. If any condition is flagged, the pooled H1 and H2 estimates are reported again without the flagged conditions, as a check, beside the registered pooled estimates, which stay primary.
+\end{enumerate}
+The design also listed a check without patients transferred in from another hospital. It is dropped: the public SIH files have no field for the source of admission and no patient identifier.
+
+\section{Secondary analysis: resources per admission}\label{sec:recursos}
+
+A descriptive comparison, with no test registered; the resource data were not computed before this plan (\arq{code/09\_recursos.py} has not been run). From the CNES, a June snapshot per hospital and year: hospital hours (\arq{HORAHOSP}) of physicians (occupation families 2251--2253), nurses (2235) and nursing technicians and assistants (3222); existing and SUS beds; the SUS share of beds. IT CNES 1706 calls \arq{HORAHOSP} ``Carga hor\'aria HOSPITALAR'' without a unit; the unit is checked against the CNES registration manual before the analysis runs. It does not affect comparisons across types, since every ratio uses the same unit. From the SIH, computed in Phase~2 from the RD files of every SUS admission of the hospital (all diagnoses), per hospital and year: admissions, survivors (admissions not ending in death), patient-days (the sum of \arq{DIAS\_PERM}) and the value paid (\arq{VAL\_TOT}).
+
+A private hospital's staff also treat patients of health plans and private patients, whom the SIH does not record, so each hospital's hours are apportioned by the SUS share of its beds: the hours attributed to SUS patients are its hours times that share. For example, a hospital with 60\% of its beds in the SUS is credited with 60\% of its staff hours for SUS patients. The measures, per hospital and year, are SUS-attributed hours of each category per 1,000 SUS admissions and per 1,000 survivors; SUS beds per 1,000 SUS admissions and per 1,000 survivors; bed occupancy (SUS patient-days over SUS beds times the days of the year); and the mean value paid per admission. The value paid excludes the public hospital's own budget (staff paid by its government, maintenance), so it understates the cost of public hospitals and is only context. At the hospital-year level, for hospitals with beds and with admissions of the analysis population in the main years, each measure is regressed on the type indicators (the type held in most months of the year), weighted by SUS admissions, with state $\times$ year effects and the case mix of the four-condition admissions (share of each condition, mean age, share female, mean \arq{charlson\_pre}); standard errors are clustered by hospital, as a measure of precision. Check: hospitals with at least 90\% of their beds in the SUS, where the apportioning matters least.
+
+\section{Power}\label{sec:poder}
+
+Table~\ref{tab:poder} gives the minimum detectable effect (MDE) of each contrast on the pooled sample for 80\% power and a two-sided test at 2.5\% (Holm's first step). It comes from the exact variance of each linear estimator on the real design (types, instruments, controls, fixed effects and municipality of every admission) for an outcome with no effect, a base rate of death of 8--20\% and an intra-municipality correlation of death $\rho$ of 0 or 0.01: $\mathrm{MDE}_j=(t_{1-\alpha/2,G-1}+t_{0.80,G-1})\,\mathrm{sd}(\hat\beta_j)$ (\arq{code/08\_poder.py}; notes, 30 November 2026).
+
+\begin{table}[!htbp]\centering\small
+\caption{Minimum detectable effects, pooled sample (percentage points)}\label{tab:poder}
+\begin{tabular}{llrrrrcrrrr}
+\toprule
+ & & \multicolumn{4}{c}{$\rho=0$, base rate} & & \multicolumn{4}{c}{$\rho=0.01$, base rate} \\
+\cmidrule(lr){3-6}\cmidrule(lr){8-11}
+Path & Contrast & 8\% & 12\% & 16\% & 20\% & & 8\% & 12\% & 16\% & 20\% \\
+\midrule
+2, three types (main) & nonprofit & 0.26 & 0.31 & 0.35 & 0.38 & & 1.43 & 1.72 & 1.94 & 2.11 \\
+ & for-profit & 0.79 & 0.95 & 1.07 & 1.17 & & 4.74 & 5.68 & 6.40 & 6.99 \\
+ & OSS & 1.75 & 2.10 & 2.37 & 2.59 & & 14.85 & 17.78 & 20.06 & 21.89 \\
+\addlinespace
+2, two types (Check 8) & nonprofit & 0.25 & 0.30 & 0.34 & 0.37 & & 1.42 & 1.70 & 1.92 & 2.09 \\
+ & for-profit & 0.77 & 0.92 & 1.04 & 1.13 & & 5.48 & 6.57 & 7.41 & 8.08 \\
+\addlinespace
+1, risk adjustment & nonprofit & 0.10 & 0.11 & 0.13 & 0.14 & & \multicolumn{4}{c}{the values at $\rho=0$} \\
+ & for-profit & 0.17 & 0.21 & 0.23 & 0.25 & & \multicolumn{4}{c}{times 0.995 ($=\sqrt{0.99}$)} \\
+ & OSS & 0.17 & 0.20 & 0.22 & 0.24 & & & & & \\
+\bottomrule
+\end{tabular}
+\par\smallskip\raggedright\footnotesize Source: \arq{results/08\_poder.csv}, pooled sample, $\alpha=0.025$, power 80\%. The file also has $\alpha=0.05$ and each condition.
+\end{table}
+
+In plain words: the power of path~2 depends on how correlated death is among patients of the same municipality, and that correlation was not estimated, because no outcome was read. With no correlation, path~2 detects about a third of a percentage point for nonprofit and about one point for for-profit hospitals; with a correlation of 0.01, about 1.4--2.1 and 4.7--7.0 points. The OSS contrast of path~2 is informative only if the correlation is close to zero: at 0.01 its MDE is 15--22 points. Path~1's MDE does not move with $\rho$, because its municipality effects absorb the correlation modeled here. Per condition the MDEs are larger (at 12\% and $\rho=0$, 0.42--0.84 points for nonprofit and 1.43--3.33 for for-profit hospitals), with Holm's first step at 1.25\%, below the file's 2.5\%. The computation assumes the variance of an outcome with no effect, one correlation within the residence municipality (not within hospital, or within municipality and year) and the true variance of the estimator; on simulated designs the clustered $t$ test rejected at the MDE in 79.7--84\% of draws (notes, 30 November 2026).
+
+\section{Interpretation rules}\label{sec:interpretacao}
+
+\begin{itemize}
+\item The IV estimates are local: the effect of the type of hospital for patients whose type moves with geography, under the assumptions of Section~\ref{sec:estimacao}; not the effect for all SUS patients.
+\item The effect of a type is that of being treated in the hospitals of that type as they are in Brazil, with their size, equipment, staff and, for public hospitals, the government budget beyond the SUS fee; not of ownership alone, and not of the fee, which is the same.
+\item Death is read with transfer: if the transfer contrast is rejected (Section~\ref{sec:inferencia}), or the joint outcome (Check~5) has the opposite sign or a 95\% interval that excludes the death estimate, the death estimate is reported as possibly reflecting transfers. Length of stay is read with death: a shorter stay can mean earlier deaths.
+\item A difference between path~1 and path~2 is consistent with unrecorded severity (in simulations that assume severe patients are sent to public hospitals, risk adjustment made both private types look better than they were; notes, 30 November 2026), but the paths also weight patients differently (path~2 local, path~1 over all patients), so it is not read as the bias of risk adjustment alone.
+\item An interval that excludes effects of a given size is evidence against effects of that size, not evidence that the types are equal.
+\item P4 is supported for a private type only if its primary contrast is negative (fewer deaths than in public hospitals) and rejected by the registered test; a positive rejected contrast contradicts it; a contrast not rejected neither supports nor contradicts it beyond the effects its interval excludes. P4 as stated (public worse than both private types) is supported only if both primary contrasts are negative and rejected under Holm. The results are published whatever they are; they cover four urgent conditions and do not judge the SUS as a whole. The OSS contrast and the resource comparison are not read as tests.
+\item The OSS two-stage least squares coefficient is not read as OSS against public hospitals: its instrument draws compliers mostly from nonprofit hospitals (Section~\ref{sec:estimacao}). Path~1 gives the risk-adjusted OSS-versus-public contrast.
+\end{itemize}
+
+\bibliographystyle{plainnat}
+\bibliography{refs}
+
+\end{document}
