@@ -986,3 +986,15 @@ with new options, never by copies of them.
   distances (its hospital no candidate) while 06, which reads text, gave the same months their CNES type. 04 now
   reads `nat_jur` as text (the main outputs do not use it and are unchanged); test
   `test_distancias_so_contratos_blank_natjur`.
+
+## 03/12/2026: admission margin (`code/10_margem.py`; PAP Check 12, no outcome read)
+
+- Admissions of the population per 1,000 residents by municipality, condition and main year (2015-2019, 2022-2025),
+  on every cell of the distance table (zero where no admission; every row of `amostra.csv.gz` counts, inside the IV
+  sample or not), regressed per condition on the three instruments with `d_qualquer`, `log_populacao`,
+  `urbanizacao`, `idhm`, absorbed `uf_ano`, weights = the year's population, clustered by municipality
+  (`comum.regressao` with `pesos`). p from t with G-1 degrees of freedom (`05_estimadores._tabela`); `sinalizado` is
+  p < 0.05. A cell with a missing instrument, control or population is left out (and singletons of `uf_ano`);
+  `n_celulas` is the cells used.
+- Tests: `tests/test_margem.py` (zero-filled cells, slope recovery and flags, population weights, missing cells,
+  p-value, file). Not run on real data: the controller runs it and records cells and flags here.

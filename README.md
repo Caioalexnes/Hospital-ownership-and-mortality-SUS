@@ -56,6 +56,8 @@ rename temporary files over finished ones and remove temporary files.
    `python code/06_amostra.py` with each of `--variante V`, `--minimo 6`, `--minimo 24` and `--com-eletivas` (one option
    per run). Each run writes its own files (`distancias_<V>.csv.gz`, `distancias_minimo<N>.csv.gz`,
    `amostra_<rotulo>.csv.gz`, `results/07_exclusoes_<rotulo>.csv`), never the main ones.
-9. **Resources** (`code/09_recursos.py`), on the author's computer, repeated as the scripts of steps 2-3.
+9. **Admission margin** (`code/10_margem.py`, PAP Check 12; reads no outcome), in the cloud after step 7: `python code/10_margem.py`
+   writes `results/10_margem.csv`.
+10. **Resources** (`code/09_recursos.py`), on the author's computer, repeated as the scripts of steps 2-3.
 
 `code/05_estimadores.py` (the estimators on simulated outcomes) reads no data and can run anywhere.
