@@ -999,3 +999,22 @@ with new options, never by copies of them.
   condition, those left out for missing data and those left out as singletons (total = used + the two others).
 - Tests: `tests/test_margem.py` (zero-filled cells, slope recovery and flags, population weights, missing cells,
   p-value, file). Not run on real data: the controller runs it and records cells and flags here.
+
+## 03/12/2026: registered estimates (`code/especificacoes.py`; PAP Sections 7-9, no data read)
+
+- Library module (not numbered): `estimativas(sinalizadas=())` lists every registered estimate group and
+  `familias()` the Holm families; `aplica_filtro(df, filtro)` applies `sem_capitais` (`capital` False) and
+  `proprio_municipio` (`munic_mov == munic_res`). Path 2 takes controls and fixed effects from
+  `07_primeiro_estagio` (`CONTROLES`, `fes`), path 1 from `08_poder.FES_AJUSTE`. Years 2015-2019 and 2022-2025,
+  except `c1_com_covid` (2015-2025).
+- Table (outcomes `morte` and sample `conjunta` unless stated): `principal` (iv; the four outcomes incl.
+  `morte_ou_transferencia` = Check 5; pooled + four conditions); `ajuste` (path 1; same); `c1_com_covid`;
+  `c2_regiao_saude_ano` (`regiao_ano` for `uf_ano`); `c3_sem_capitais`; `c4_minimo6`, `c4_minimo24`
+  (`amostra_minimo6/24`); `c6_com_eletivas`; `c7_charlson_todos` (`charlson_todos_cat` for `charlson_pre_cat`);
+  `c8_dois_tipos` (iv_2tipos, `amostra_iv2`); `c9a_so_contratos`, `c9b_sem_duvida`, `c9c_continuo`
+  (`amostra_<rotulo>`); `c10_proprio_municipio` (ajuste); `c11_diag4` (iv and ajuste, `diag4` for `diag3`);
+  `c12_sem_sinalizadas` (iv, only if `results/10_margem.csv` flags a condition; `exclui_condicoes` lists them;
+  ValueError if all four are flagged).
+- Holm families: `primaria` (principal, morte, conjunta; filantropico, lucrativo); `condicao_filantropico` and
+  `condicao_lucrativo` (principal, morte, the four conditions); `transferencia` and `dias` (principal, conjunta,
+  the two private types). Other rows have no family. Tests: `tests/test_especificacoes.py`.
