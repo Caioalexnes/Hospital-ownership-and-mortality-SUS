@@ -1018,3 +1018,11 @@ with new options, never by copies of them.
 - Holm families: `primaria` (principal, morte, conjunta; filantropico, lucrativo); `condicao_filantropico` and
   `condicao_lucrativo` (principal, morte, the four conditions); `transferencia` and `dias` (principal, conjunta,
   the two private types). Other rows have no family. Tests: `tests/test_especificacoes.py`.
+- Fix round (03/12/2026, review of the entry above). Ruling: the PAP wins over the plan's table, so `principal`
+  and `ajuste` carry only the registered cells, key `celulas` (list of (outcome, sample)): `morte` x (pooled + four
+  conditions), and `transferencia`, `dias`, `morte_ou_transferencia` x pooled only: 8 cells each; every check has
+  `(('morte', 'conjunta'),)`. `familia` is gone from the entries (`familias()`, no argument, is the only source);
+  every entry has `exclui_condicoes` (empty except c12); `seleciona(df, entrada, amostra)` applies years, flag,
+  filter, excluded conditions and sample. `proprio_municipio` compares the two municipality columns as text (they
+  are categories with different sets in `le_amostra`; a missing value is False); `sem_capitais` keeps rows with a
+  missing `capital`. Fixed-effect lists are copied, not shared with 07/08.
