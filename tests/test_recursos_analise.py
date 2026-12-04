@@ -180,7 +180,9 @@ def R_singletons(b):
 def test_main_writes_output(tmp_path):
     _raiz(tmp_path)
     assert R.main(['--raiz', str(tmp_path)]) == 0
-    assert list(pd.read_csv(tmp_path / 'results' / '13_recursos_amostra.csv').columns) == R.PASSOS_COLS
+    passos = pd.read_csv(tmp_path / 'results' / '13_recursos_amostra.csv')
+    assert list(passos.columns) == R.PASSOS_COLS
+    assert passos['passo'].iloc[0] == 'amostra_sem_recursos' and passos['perdidos'].iloc[0] == 0
     out = pd.read_csv(tmp_path / 'results' / '13_recursos.csv')
     assert list(out.columns) == R.SAIDA_COLS
     assert set(out['medida']) == set(R.MEDIDAS)
@@ -199,6 +201,8 @@ def test_losses_of_each_step_counted(tmp_path):
     rec.loc[k('0001001', 2015), 'leitos_sus'] = 0                        # stays: SUS beds are not the filter
     rec.loc[k('0001001', 2015), 'fatia_sus'] = 0
     rec.loc[k('0001002', 2015), 'uf'] = np.nan                           # sem_uf
+    rec = rec[~(k('0001009', 2016) | k('0001010', 2022) | k('0001011', 2020))]   # amostra_sem_recursos (2020: not
+                                                                                  # a main year, not counted)
     sihr = sihr[~((sihr.cnes == '0001003') & (sihr.ano == 2015))]        # sem_linha_sih
     sihr = sihr[~((sihr.cnes == '0001004') & (sihr.ano == 2015))]
     sihr.loc[(sihr.cnes == '0001005') & (sihr.ano == 2015), 'internacoes'] = 0     # internacoes_zero
@@ -211,11 +215,16 @@ def test_losses_of_each_step_counted(tmp_path):
     am.to_csv(p / 'amostra.csv.gz', index=False)
     b, passos = R.base(str(tmp_path))
     q = passos.set_index('passo')
-    assert q.loc['inicio', 'restantes'] == 40 * 3 - 1
-    assert q['perdidos'].to_dict() == {'inicio': 0, 'sem_linha_sih': 2, 'internacoes_zero': 1, 'sem_tipo': 1,
-                                       'tipo_indefinido': 1, 'sem_amostra': 1, 'sem_uf': 1}
-    assert q.loc['sem_uf', 'restantes'] == len(b) == 40 * 3 - 1 - 7
-    assert q['restantes'].iloc[1:].is_monotonic_decreasing
+    assert passos['passo'].tolist()[:2] == ['amostra_sem_recursos', 'inicio']
+    # the first step: sample hospital-years of the main years (40 x 3, less the one removed from the sample) with
+    # no row in recursos.csv.gz (a row with no beds still counts as a row)
+    assert q.loc['amostra_sem_recursos', ['perdidos', 'restantes']].tolist() == [2, 40 * 3 - 1 - 2]
+    assert q.loc['inicio', 'restantes'] == 40 * 3 - 2 - 1
+    assert q['perdidos'].to_dict() == {'amostra_sem_recursos': 2, 'inicio': 0, 'sem_linha_sih': 2,
+                                       'internacoes_zero': 1, 'sem_tipo': 1, 'tipo_indefinido': 1, 'sem_amostra': 1,
+                                       'sem_uf': 1}
+    assert q.loc['sem_uf', 'restantes'] == len(b) == 40 * 3 - 2 - 1 - 7
+    assert q['restantes'].iloc[2:].is_monotonic_decreasing
     r = b[(b.cnes == '0001001') & (b.ano == 2015)].iloc[0]               # kept, with its denominators undefined
     assert np.isnan(r['ocupacao']) and r['leitos_sus_por_mil_internacoes'] == 0   # beds / admissions is 0, not undefined
     assert r['horas_medico_por_mil_internacoes'] == 0

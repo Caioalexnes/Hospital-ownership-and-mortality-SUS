@@ -25,7 +25,8 @@ def _linha(aih, cnes='0000001', dt='20150110', morte='0', dias='1', valor='10.00
 ARQUIVOS = {
     'RDGO1501': [_linha('5215000000001', dias='3', valor='100.10'),
                  _linha('5215000000002', morte='1', dias='5', valor='200.20', cid='I219'),
-                 _linha('5215000000003', ident='5', morte='1', dias='30', valor='999.99'),        # long stay: out
+                 _linha('5215000000003', ident='5', morte='1', dias='30', valor='999.99'),        # long stay
+                 _linha('5215000000008', ident='3', morte='1', dias='3', valor='3.00'),           # IDENT 3: out
                  _linha('5215000000004', cnes='0000002', dt='20141228', morte='1', dias='9', valor='9.99'),  # 2014
                  _linha('5215000000005', cnes='0000002', dt='20150103', morte='', dias='x', valor='50.00')],
     'RDGO1502': [_linha('5215000000006', dt='20150201', dias='2', valor='10.01'),
@@ -37,7 +38,7 @@ ARQUIVOS = {
                  _linha('5315000000003', cnes='0000003', dt='2015x120'),                              # bad date
                  _linha('', cnes='0000003', dt='20150120'),                                           # no AIH number
                  _linha('5315000000005', cnes='3', dt='20150122', morte='1', dias='2', valor='2.50')]}
-ESPERADO = [['0000001', '2015', '3', '1', '10', '310.31'],
+ESPERADO = [['0000001', '2015', '3', '2', '40', '1310.30'],
             ['0000001', '2025', '1', '1', '4', '300.00'],
             ['0000002', '2015', '2', '1', '7', '50.00'],
             ['0000003', '2015', '2', '1', '3', '3.50']]
@@ -88,11 +89,12 @@ def _derivados(raiz):
 
 
 def test_aggregates_per_hospital_year(tmp_path, monkeypatch, capsys):
-    """Admissions, deaths, patient-days and value paid by hospital and year of admission, over every diagnosis, summed
-    over the parts: a long stay (IDENT 5), an admission of 2014 and one of 2026 are out; one of December 2025 billed in
-    January 2026 counts in 2025; MORTE other than '1' is not a death; a DIAS_PERM or VAL_TOT that is not a number
-    counts as 0 and is reported per part; rows without an AIH number, a CNES or a valid date are dropped and counted;
-    a CNES is zero-padded to 7; a file without records gives an empty part."""
+    """Admissions (IDENT 1), and deaths, patient-days and value paid over IDENT 1 and long-stay (IDENT 5) records, by
+    hospital and year, over every diagnosis, summed over the parts: an IDENT 3 record, an admission of 2014 and one of
+    2026 are out; one of December 2025 billed in January 2026 counts in 2025; MORTE other than '1' is not a death; a
+    DIAS_PERM or VAL_TOT that is not a number counts as 0 and is reported per part; rows without an AIH number, a CNES
+    or a valid date are dropped and counted; a CNES is zero-padded to 7; a file without records gives an empty
+    part."""
     raiz = _raiz(tmp_path, monkeypatch)
     assert R.main(['--raiz', str(raiz)]) == 0
     out = _saida(raiz)
@@ -101,8 +103,11 @@ def test_aggregates_per_hospital_year(tmp_path, monkeypatch, capsys):
     texto = capsys.readouterr().out
     assert 'DIAS_PERM not a number 1, VAL_TOT not a number 0' in _linha_de(texto, 'RDGO1501')
     assert 'DIAS_PERM not a number 0, VAL_TOT not a number 1' in _linha_de(texto, 'RDGO1502')
+    assert '6 records, 4 IDENT 1, 1 IDENT 5' in _linha_de(texto, 'RDGO1501')
+    assert '3 admissions and 1 long-stay records counted' in _linha_de(texto, 'RDGO1501')
     c = _contagens(raiz, 'RDGO1501')
-    assert (c['registros'], c['ident1'], c['fora_do_periodo'], c['internacoes']) == (5, 4, 1, 3)
+    assert (c['registros'], c['ident1'], c['ident5'], c['fora_do_periodo'], c['internacoes'],
+            c['longa_permanencia']) == (6, 4, 1, 1, 3, 1)
     c = _contagens(raiz, 'RDDF1501')
     assert (c['registros'], c['sem_id'], c['cnes_invalido'], c['data_invalida'], c['internacoes']) == (5, 1, 1, 1, 2)
     assert _contagens(raiz, 'RDGO2601')['fora_do_periodo'] == 1
@@ -111,11 +116,32 @@ def test_aggregates_per_hospital_year(tmp_path, monkeypatch, capsys):
     # the pure function on the rows of one file (RDGO1501)
     raw = pd.DataFrame(ARQUIVOS['RDGO1501'], columns=NOMES_DBF)
     s, c = R.agrega(raw, 201501)
-    assert s.astype(str).values.tolist() == [['0000001', '2015', '2', '1', '8', '300.3'],
+    assert s.astype(str).values.tolist() == [['0000001', '2015', '2', '2', '38', '1300.29'],
                                              ['0000002', '2015', '1', '0', '0', '50.0']]
     assert c['dias_nao_numericos'] == 1 and c['valor_nao_numericos'] == 0
     v = R.numero(['10', ' 2.50', '', 'x', 'inf', 'nan', '-1'])            # NaN (counted as 0): not a finite number
     assert v[[0, 1, 6]].tolist() == [10.0, 2.5, -1.0] and pd.isna(v[2:6]).all()
+
+
+def test_long_stay_records(capsys):
+    """Long-stay records (IDENT 5) add their deaths, days and value to the hospital-year of their own DT_INTER and no
+    admission: a hospital-year with long-stay records only has internacoes 0; one admitted outside 2015-2025 is out;
+    a repeated number within IDENT 5 counts once, while an IDENT 1 and an IDENT 5 record of one number both count."""
+    raw = pd.DataFrame([_linha('5215000000001', cnes='0000001', dt='20150105', morte='0', dias='4', valor='40.00'),
+                        _linha('5215000000001', cnes='0000001', dt='20150301', morte='1', dias='20', valor='200.00',
+                               ident='5'),
+                        _linha('5215000000002', cnes='0000009', dt='20160301', morte='0', dias='30', valor='300.00',
+                               ident='5'),
+                        _linha('5215000000002', cnes='0000009', dt='20160301', morte='0', dias='31', valor='310.00',
+                               ident='5'),                                                   # repeated: the last
+                        _linha('5215000000003', cnes='0000009', dt='20141201', morte='1', dias='30', valor='9.00',
+                               ident='5')],                                                  # 2014: out
+                       columns=NOMES_DBF)
+    s, c = R.agrega(raw, 201603)
+    assert s.astype(str).values.tolist() == [['0000001', '2015', '1', '1', '24', '240.0'],
+                                             ['0000009', '2016', '0', '0', '31', '310.0']]
+    assert (c['ident1'], c['ident5'], c['duplicadas'], c['fora_do_periodo'], c['internacoes'],
+            c['longa_permanencia']) == (1, 4, 1, 1, 1, 2)
 
 
 def test_within_file_duplicates(tmp_path, monkeypatch, capsys):

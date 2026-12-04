@@ -25,7 +25,10 @@ A measure whose denominator is 0 is NaN; the run prints how many hospital-years 
 Sample (base): hospital-years of recursos.csv.gz in the main years (2015-2019 and 2022-2025) with leitos_exist > 0 (PAP:
 "hospitals with beds"; leitos_sus may be 0), a SIH row with internacoes > 0, a
 defined type (not 'indefinido', not missing), at least one four-condition admission in amostra.csv.gz and a uf. The
-losses of each step are printed and written to results/13_recursos_amostra.csv (passo, perdidos, restantes). Where
+losses of each step are printed and written to results/13_recursos_amostra.csv (passo, perdidos, restantes). Its first
+row (amostra_sem_recursos, final review M10) counts the other side: the hospital-years with four-condition admissions
+in amostra.csv.gz in the main years that have no row in recursos.csv.gz (perdidos) and those that have one
+(restantes); the steps after it start from recursos.csv.gz (inicio). Where
 leitos_sus is 0 the measures with it as denominator (beds per admission, occupancy) are NaN and counted; the attributed
 hours are 0 (fatia_sus = 0). The case mix
 (CASO_MIX) is the share of each condition (pneumonia is the omitted one: the four shares sum to 1 and the state x year
@@ -131,16 +134,23 @@ SAIDA_AMOSTRA = 'results/13_recursos_amostra.csv'
 def base(raiz=RAIZ):
     """The hospital-years of the sample (see the module docstring) and the losses of each step. Returns (b, passos):
     b has the type, its dummies tipo_<tipo>, uf_ano, the case mix and the inputs of the measures, and every measure
-    (medidas); passos is a DataFrame (PASSOS_COLS) that starts from the hospital-years of recursos.csv.gz in the main
-    years with leitos_exist > 0 and counts, in order, those lost for having no SIH row (sem_linha_sih), no admission
-    (internacoes_zero), no type (sem_tipo), an undefined type (tipo_indefinido), no four-condition admission
-    (sem_amostra) and a missing uf (sem_uf)."""
+    (medidas); passos is a DataFrame (PASSOS_COLS) whose first row (amostra_sem_recursos) counts the hospital-years
+    with four-condition admissions in amostra.csv.gz in the main years that are absent from recursos.csv.gz
+    (perdidos) and present in it (restantes); then it starts from the hospital-years of recursos.csv.gz in the main
+    years with leitos_exist > 0 (inicio) and counts, in order, those lost for having no SIH row (sem_linha_sih), no
+    admission (internacoes_zero), no type (sem_tipo), an undefined type (tipo_indefinido), no four-condition
+    admission (sem_amostra) and a missing uf (sem_uf)."""
     rec = pd.read_csv(os.path.join(raiz, ARQ_RECURSOS), dtype={'cnes': str})
     cols = ['cnes', 'ano', 'uf', 'leitos_exist', 'leitos_sus', 'fatia_sus'] + ['horas_hosp_' + c for c in CATEGORIAS]
     rec = rec[cols].copy()
     rec['cnes'] = rec['cnes'].map(H.cnes7)
+    am = A.le_amostra(os.path.join(raiz, A.SAIDA), colunas=['cnes', 'ano', 'condicao', 'idade', 'sexo', 'charlson_pre'])
+    cm = caso_misto(am)
+    del am
+    em_rec = cm[['cnes', 'ano']].merge(rec[['cnes', 'ano']].drop_duplicates(), on=['cnes', 'ano'], how='left',
+                                      indicator='_rec')['_rec'].eq('both').to_numpy()
     d = rec[rec['ano'].isin(ANOS) & (rec['leitos_exist'] > 0)].reset_index(drop=True)
-    passos = [('inicio', 0, len(d))]
+    passos = [('amostra_sem_recursos', int((~em_rec).sum()), int(em_rec.sum())), ('inicio', 0, len(d))]
 
     def passo(nome, ficam):
         nonlocal d
@@ -159,8 +169,7 @@ def base(raiz=RAIZ):
     d = d.merge(tipo, on=['cnes', 'ano'], how='left')
     passo('sem_tipo', d['tipo'].notna())
     passo('tipo_indefinido', d['tipo'].isin(TIPOS))
-    am = A.le_amostra(os.path.join(raiz, A.SAIDA), colunas=['cnes', 'ano', 'condicao', 'idade', 'sexo', 'charlson_pre'])
-    d = d.merge(caso_misto(am), on=['cnes', 'ano'], how='left')
+    d = d.merge(cm, on=['cnes', 'ano'], how='left')
     passo('sem_amostra', d['n_amostra'].notna())
     passo('sem_uf', d['uf'].notna())
     d['uf_ano'] = d['uf'].astype(str) + '_' + d['ano'].astype(str)

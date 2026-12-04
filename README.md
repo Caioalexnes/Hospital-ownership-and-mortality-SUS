@@ -6,7 +6,7 @@ and for-profit hospitals. It uses public administrative records from DATASUS.
 
 Caio A. F. Cunha (ORCID 0009-0008-2153-901X)
 
-**Status:** pre-analysis plan version 1.0 deposited on Zenodo; Phase 2 (estimation on outcomes) not started.
+**Status:** pre-analysis plan version 1.0 deposited on Zenodo; Phase 2 (estimates on the outcomes) in progress.
 
 **Pre-analysis plan:** `pap/pap.tex` (compile with `latexmk -pdf pap.tex` inside `pap/`); deposited on Zenodo, [doi:10.5281/zenodo.24786877](https://doi.org/10.5281/zenodo.24786877), and frozen in the tag `pap-v1.0`.
 
@@ -60,15 +60,34 @@ rename temporary files over finished ones and remove temporary files.
    writes `results/10_margem.csv`.
 10. **Resources** (`code/09_recursos.py`), on the author's computer, repeated as the scripts of steps 2-3.
 11. **Estimates on the outcomes** (`code/11_estimacao.py`), in the cloud, once, only after the author's go-ahead
-   (Phase 2 plan, Task 9): it needs `results/10_margem.csv` (step 9), every sample file of steps 7-8 and the outcome
-   files `data/derived/sih/desfechos_2015.csv.gz` to `desfechos_2026.csv.gz`, staged from the author's computer only
-   at that gate; `nohup python code/11_estimacao.py > 11.log 2>&1 &` writes `results/11_estimativas.csv` and
-   `results/11_desfechos.csv` (B = 9,999 bootstrap samples; `--b-wre` is for tests).
+   (Phase 2 plan, Task 9): it needs `results/10_margem.csv` (step 9), `results/07_primeiro_estagio.csv` (step 7),
+   every sample file of steps 7-8 and the outcome files `data/derived/sih/desfechos_2015.csv.gz` to
+   `desfechos_2026.csv.gz`, staged from the author's computer only at that gate.
+   - **Rehearsal first** (no outcome read): in a separate root `R` (never the run copy that will receive the
+     outcomes), at the final commit, with links to the seven sample files, `results/10_margem.csv`,
+     `results/07_primeiro_estagio.csv` and `data/derived/sih/base_2015.csv.gz` to `base_2026.csv.gz`,
+     `python code/ensaio_desfechos.py --raiz R` writes SYNTHETIC outcome files keyed to the base ids (it refuses
+     where any `desfechos_*` file exists), then `python code/11_estimacao.py --raiz R` runs on them, says so and
+     records it. Peak memory, time and every row with a note go to the notes; the root is deleted afterwards.
+   - **The run**, logged to a file that is committed with the results (append, so a restart keeps the earlier
+     lines): `mkdir -p results/logs` and then
+     `nohup sh -c 'python -u code/11_estimacao.py 2>&1 | tee -a results/logs/11_<AAAAMMDD>.txt' > /dev/null 2>&1 &`.
+     It writes `results/11_estimativas.csv`, `results/11_desfechos.csv` and the run record
+     `results/11_execucao.json` (fingerprint, B, commit, md5 of every input, start and end, versions); commit them
+     with `results/logs/11_<AAAAMMDD>.txt`. B = 9,999 bootstrap samples (`--b-wre` with `--teste` is for tests).
+   - It stops before any estimate if the first stage of the main sample file differs from
+     `results/07_primeiro_estagio.csv` (F of each type to 1e-6, and n) or if an admission of a sample has no
+     outcome row; it never removes the parts of an earlier run, and it does not replace an existing
+     `results/11_estimativas.csv` without `--sobrescrever`.
 12. **SUS admissions, deaths, patient-days and value paid per hospital** (`code/12_recursos_sih.py`; it reads
    `MORTE`, `DIAS_PERM` and `VAL_TOT`), on the author's computer, only after the author's go-ahead (Phase 2 plan,
-   Task 9), repeated as the scripts of steps 2-3: one part per RD file, then `data/derived/sih/recursos_sih.csv.gz`.
+   Task 9), repeated as the scripts of steps 2-3: one part per RD file, then `data/derived/sih/recursos_sih.csv.gz`
+   (admissions are `IDENT` 1 records; deaths, patient-days and value are summed over `IDENT` 1 and 5 records).
 13. **Resource comparison by hospital type** (`code/13_recursos.py`; PAP Section 10, descriptive, no test), after steps 10
-   and 12: reads `data/derived/recursos.csv.gz`, `data/derived/sih/recursos_sih.csv.gz`, `hospitais_mes.csv.gz` and
-   `amostra.csv.gz` (never raw files) and writes `results/13_recursos.csv`.
+   and 12, in the cloud, with `data/derived/recursos.csv.gz` (step 10) and `data/derived/sih/recursos_sih.csv.gz`
+   (step 12) staged from the author's computer: reads them, `hospitais_mes.csv.gz` and `amostra.csv.gz` (never raw
+   files) and writes `results/13_recursos.csv` and `results/13_recursos_amostra.csv` (the losses of each step of
+   the sample).
 
 `code/05_estimadores.py` (the estimators on simulated outcomes) reads no data and can run anywhere.
+`code/ensaio_desfechos.py` writes synthetic outcome files for the rehearsal of step 11 only.

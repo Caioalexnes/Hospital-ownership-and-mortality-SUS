@@ -1281,3 +1281,90 @@ exists. Descriptive: no test is registered, and the code treats the numbers the 
   denominator is admissions, so it is defined); its attributed hours are 0 (`fatia_sus` = 0). `base()` returns the
   losses of each step (`sem_linha_sih`, `internacoes_zero`, `sem_tipo`, `tipo_indefinido`, `sem_amostra`, `sem_uf`),
   printed and written to `results/13_recursos_amostra.csv` (`passo, perdidos, restantes`).
+
+## 03/12/2026: final review fixes (Phase 2; `code/11_estimacao.py`, `code/ensaio_desfechos.py`, `code/12_recursos_sih.py`, `code/13_recursos.py`; before any outcome is read)
+
+Written before any run on outcomes and before 12 runs on real data. The final whole-branch review found no Critical
+defect, two Important ones (I1, I2) and ten Minor ones; the controller's rulings decided each. Tests use synthetic
+files in temporary folders only.
+
+- **I1, the record of a run on the outcomes** (`11_estimacao.py`):
+  - the folders of earlier runs under `data/derived/estimacao_partes/` are kept (its own `pasta_partes`; 06's removed
+    them): every attempt keeps its parts;
+  - `results/11_execucao.json`, the run record: the parts fingerprint and folder, B, `--teste`, the commit of the code
+    (`git rev-parse HEAD`, 'unknown' outside git) and `git status` of `code/`, the md5 of every input file read
+    (`10_margem.csv`, `07_primeiro_estagio.csv`, the seven sample files, the twelve outcome files), whether the
+    outcomes are synthetic, the guard's F and n, start and end (local time with offset), Python, pandas and numpy
+    versions and peak memory. The same record goes to `<run folder>/execucao_<start>.json` at the start (end empty)
+    and at the end, so a cut attempt leaves one too;
+  - an existing `results/11_estimativas.csv` stops the run before anything is read, unless `--sobrescrever`;
+  - README step 11: the outcome run is logged with `tee -a` to `results/logs/11_<AAAAMMDD>.txt` (append, so a restart
+    the same day keeps the earlier lines), committed with the results; `results/logs/*.txt` is not git-ignored
+    (`git check-ignore` confirms).
+- **I2, the guard and the rehearsal**:
+  - before any outcome file is read, 11 builds the cell principal x conjunta (path 2, three types) from
+    `amostra.csv.gz` and computes its first stage (`comum.prepara`, `05_estimadores._f_sw`, no outcome). The Wald F of
+    each type must equal `results/07_primeiro_estagio.csv` (rows `principal`, `conjunta`, `f_sw`; 07's long layout) to
+    1e-6 relative, and its first-stage n (the rows `comum.prepara` keeps) must equal 07's n; otherwise the run stops
+    with a message naming the differences, before any estimate is written. The result is the part `guarda__07.csv`
+    (a rerun of the same folder does not repeat it). When that cell is estimated its F and n are checked again,
+    before its outcome regressions. The ruling asked for the check after the cell is estimated and before any other
+    estimate is written; the main sample is estimated last (memory), so the check runs first on the first stage
+    alone (it needs no outcome), and again at the cell. It costs one more read of the main sample's columns and one
+    first stage (07 peaked at 2,976 MB on it), before the outcomes are held;
+  - `results/07_primeiro_estagio.csv` joins the inputs of the fingerprint;
+  - `code/ensaio_desfechos.py --raiz R [--semente S]` writes synthetic `desfechos_<ano>.csv.gz` with 01's columns and
+    text formats, one row per `id_aih` of each `base_<ano>.csv.gz` of R, in order: MORTE '1' with probability 10%,
+    else '0'; COBRANCA '41' for a death, else '31' with probability 3%, else '12'; DIAS_PERM Poisson(5); DT_SAIDA
+    from DT_INTER; UTI days; VAL_TOT lognormal with two decimals (seeded by `default_rng([seed, year])`). It refuses
+    (nothing written) where any file named `desfechos_*` exists under R, where its marker exists or a base file is
+    missing, and prints a banner that the files are synthetic. Its marker
+    `data/derived/sih/DESFECHOS_SINTETICOS.json` (written first, then with the md5 of each file) makes 11 print a
+    REHEARSAL banner and record `desfechos_sinteticos` true, and stop before reading any outcome if a file differs
+    from the one listed (real files staged into a rehearsal root). Cloud speed: 12 s and 909 MB for 1.2 million base
+    rows, so about 2.5 minutes for the 13.5 million. Test: a rehearsal in miniature (synthetic world, base files with
+    its ids, synthetic outcomes, 11 end to end).
+- **M1**: `b_wre` (the B of the bootstrap) on the two primary rows of `11_estimativas.csv` and in the run record; a B
+  other than 9,999 is refused unless `--teste` (the tests pass it).
+- **M2**: right after the join of each sample file, if any admission has no outcome row (`sem_linha` > 0), the run
+  writes that file's counts, prints them and stops, before any estimate of that file (it was a warning). Invalid
+  values are still counted and dropped per outcome (PAP Section 5).
+- **M3**: `nota` 'Check 12: admission margin flagged' on the path 2 rows of the conditions flagged by Check 12 (on the
+  real `10_margem.csv`: stroke, heart failure, pneumonia), joined to any other note by '; '.
+- **M4**: `wre_discorda` on the two primary rows: True when the WRE p and the clustered p fall on different sides of
+  the row's Holm threshold, False when on the same side, empty when either is missing, and empty on every other row.
+  The threshold comes from the two clustered p (a missing one counts as 1): 2.5% for the smaller (stable order among
+  ties); 5% for the other if the smaller rejects, else 2.5%, since Holm stops there. A p below the threshold rejects
+  (as `p < 0.05` elsewhere in the code). Nothing of PAP Section 8's comparison is left to reading.
+- **M5**: `cobranca_fora_saidaperm` in `11_desfechos.csv`, on the `transferencia` rows: valid two-digit COBRANCA codes
+  outside the SAIDAPERM.CNV list (11-19, 21-29, 31, 32, 41, 42, 43, 51, 61-67), per outcome file and year and per
+  sample file and year, as information. The transfer rule is unchanged (31 is a transfer, any other two-digit code is
+  not).
+- **M6** (`12_recursos_sih.py`; written here before any run, by the controller's ruling): `internacoes` counts
+  `IDENT` 1 records (admissions); `obitos`, `dias` and `valor` are summed over `IDENT` 1 and `IDENT` 5 records, every
+  SUS AIH of the hospital, each in the year of its own DT_INTER. Reason: PAP Section 10 asks for the patient-days and
+  the value paid of every SUS admission, and a long-stay continuation AIH carries its own days, value and closing
+  outcome; leaving it out would understate occupancy, value per admission and deaths where long stays concentrate.
+  A number repeated within a file is kept once within each IDENT (an `IDENT` 1 and an `IDENT` 5 record of one number
+  both count); `IDENT` 3 and 4 are not read. A hospital-year with long-stay records only has `internacoes` 0 (13
+  drops it at `internacoes_zero`). The counts per part and in total add the `IDENT` 5 records read and counted.
+  Consequence: `valor_medio` is the value of all SUS AIHs over admissions, and survivors are admissions minus the
+  deaths of all AIHs.
+- **M7**: README status (Phase 2 in progress), step 11 (rehearsal, `tee -a` log, run record, guards,
+  `--sobrescrever`) and step 13 (in the cloud with `recursos.csv.gz` and `recursos_sih.csv.gz` staged; writes
+  `13_recursos_amostra.csv`); Phase 2 plan, Task 9: Step 0 the rehearsal, the guards listed before the gate, Step 2
+  the run record and the log, Step 3 `results/13_recursos_amostra.csv`; Task 7 notes the M6 rule.
+- **M8**: `NOTA_F` = 'F below 10'.
+- **M9**: in `c8_dois_tipos` (two-type design), `media_publico` is the mean over the design's reference group,
+  public and OSS hospitals (`referencia`: the types whose dummy is not endogenous), and its rows say so in `nota`
+  ('media_publico: mean over the reference group (publico and oss)'). Everywhere else it is public hospitals alone.
+- **M10** (`13_recursos.py`): the first row of `13_recursos_amostra.csv`, `amostra_sem_recursos`, counts the
+  hospital-years with four-condition admissions in `amostra.csv.gz` in the main years that have no row in
+  `recursos.csv.gz` (`perdidos`) and those that have one (`restantes`); the steps after it start from
+  `recursos.csv.gz` as before.
+- Tests: `tests/test_estimacao.py` (run record, folders kept, no overwrite, B and `--teste`, the guard before the
+  outcomes and at the estimate, its tolerance and 07's layout, the stop on `sem_linha`, the Check 12 note, Holm
+  thresholds and `wre_discorda`, `b_wre`, the COBRANCA marks and counts, the c8 mean; the fixture now runs
+  `07_primeiro_estagio.py` on the synthetic sample, and its world has every admission joined and a few codes
+  outside SAIDAPERM.CNV), `tests/test_ensaio_desfechos.py` (new), `tests/test_recursos_sih.py` (long stays),
+  `tests/test_recursos_analise.py` (the first step).

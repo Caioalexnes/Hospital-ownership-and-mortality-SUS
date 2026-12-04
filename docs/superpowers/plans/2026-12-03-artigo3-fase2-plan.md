@@ -157,7 +157,7 @@ Check 5 is the `morte_ou_transferencia` outcome of `principal`. Families: `prima
 
 **Interfaces:**
 - Consumes: the raw RD files through `dbc.py` and the file list and part helpers of `01_sih.py`; fields `IDENT`, `N_AIH`, `CNES`, `DT_INTER`, `MORTE`, `DIAS_PERM`, `VAL_TOT`.
-- Produces: `data/derived/sih/recursos_sih.csv.gz` (`cnes, ano, internacoes, obitos, dias, valor`), years of admission 2015-2025, all diagnoses, `IDENT` 1; parts per RD file, resumable within `--segundos` (default 90), as `01_sih.py`.
+- Produces: `data/derived/sih/recursos_sih.csv.gz` (`cnes, ano, internacoes, obitos, dias, valor`), years of admission 2015-2025, all diagnoses, `IDENT` 1 (final review M6, 03/12/2026: admissions stay `IDENT` 1; deaths, days and value are summed over `IDENT` 1 and 5 records); parts per RD file, resumable within `--segundos` (default 90), as `01_sih.py`.
 
 - [ ] **Step 1: Write the failing tests:** `test_aggregates_per_hospital_year` (synthetic DBF: two hospitals, deaths, days and values sum correctly; an `IDENT` 5 row is out; an admission of 2014 is out); `test_within_file_duplicates` (a repeated `N_AIH` counts once, the later competence kept, and the count of duplicates is reported); `test_resume` (a second call skips done parts).
 - [ ] **Step 2-4:** Run (FAIL), implement, run (PASS).
@@ -182,9 +182,13 @@ Note for the notes: AIH numbers are not deduplicated across files; Phase 1 found
 
 **Files:**
 - Modify: `pap/implementation_notes.md`, `README.md`
-- Results: `results/11_estimativas.csv`, `results/11_desfechos.csv`, `results/13_recursos.csv`
+- Results: `results/11_estimativas.csv`, `results/11_desfechos.csv`, `results/11_execucao.json`, `results/logs/11_<AAAAMMDD>.txt`, `results/13_recursos.csv`, `results/13_recursos_amostra.csv`
 
-- [ ] **Step 1 (gate):** Show the author that Tasks 1-8 are committed and pushed, the full suite passes, and Check 12 is in `results/`. Get his explicit go-ahead in chat. Nothing below runs without it.
-- [ ] **Step 2:** Stage `data/derived/sih/desfechos_2015..2026.csv.gz` to the cloud run copy (at the current commit). Run `11_estimacao.py`. Commit `results/11_*.csv` and a notes entry (run, commit, counts): `Registered estimates on real outcomes`.
-- [ ] **Step 3:** Run `12_recursos_sih.py` on the author's computer until it exits 0; stage `recursos.csv.gz` and `recursos_sih.csv.gz`; run `13_recursos.py` in the cloud. Commit `results/13_recursos.csv` and notes: `Resource comparison on real data`.
+- [ ] **Step 0 (rehearsal, before the gate; no outcome read):** In a separate cloud root `R` at the final commit (never the run copy that will receive the outcomes), with links to the seven sample files, `results/10_margem.csv`, `results/07_primeiro_estagio.csv` and `data/derived/sih/base_2015..2026.csv.gz`: `python code/ensaio_desfechos.py --raiz R` (synthetic outcomes keyed to the base ids; it refuses where any `desfechos_*` file exists), then `python code/11_estimacao.py --raiz R` with B = 9,999. Record in the notes: exit status, peak memory, time, every row with a `nota`, the guard (`guarda_07` of `11_execucao.json`: F and n of principal x conjunta equal to `07_primeiro_estagio.csv`) and `sem_linha` = 0. Delete `R` afterwards. A row that cannot be estimated is fixed, committed and reviewed before the gate.
+- [ ] **Step 1 (gate):** Show the author that Tasks 1-8 and the final review fixes are committed and pushed, the full suite passes, Check 12 is in `results/` and the rehearsal ran clean. Get his explicit go-ahead in chat. Nothing below runs without it. Guards that hold during the run (no action needed, but a stop is reported to the author, not worked around):
+  - the run stops before any outcome is read if the F of each type of principal x conjunta differs from `results/07_primeiro_estagio.csv` by more than 1e-6 (relative) or its first-stage n differs from 07's n, and again at that cell's estimate;
+  - it stops right after the join of a sample file, before any of its estimates, if an admission has no outcome row (`sem_linha` > 0);
+  - it keeps the parts of every earlier run and does not replace `results/11_estimativas.csv` without `--sobrescrever`.
+- [ ] **Step 2:** Stage `data/derived/sih/desfechos_2015..2026.csv.gz` to the cloud run copy (at the current commit; first move aside any untracked copies of files the commit tracks). Run `11_estimacao.py` with its output appended to `results/logs/11_<AAAAMMDD>.txt` (`tee -a`, README step 11). Commit `results/11_estimativas.csv`, `results/11_desfechos.csv`, `results/11_execucao.json`, the log and a notes entry (run, commit, counts): `Registered estimates on real outcomes`.
+- [ ] **Step 3:** Run `12_recursos_sih.py` on the author's computer until it exits 0; stage `recursos.csv.gz` and `recursos_sih.csv.gz`; run `13_recursos.py` in the cloud. Commit `results/13_recursos.csv`, `results/13_recursos_amostra.csv` and notes: `Resource comparison on real data`.
 - [ ] **Step 4:** Report to the author, in Portuguese and plain words: the two primary contrasts with Holm and the WRE, what the interpretation rules of PAP §12 say about them, the checks that disagree, and the resource comparison. The paper is the next plan.
