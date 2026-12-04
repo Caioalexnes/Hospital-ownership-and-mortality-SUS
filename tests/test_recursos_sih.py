@@ -106,11 +106,11 @@ def test_aggregates_per_hospital_year(tmp_path, monkeypatch, capsys):
     assert '6 records, 4 IDENT 1, 1 IDENT 5' in _linha_de(texto, 'RDGO1501')
     assert '3 admissions and 1 long-stay records counted' in _linha_de(texto, 'RDGO1501')
     c = _contagens(raiz, 'RDGO1501')
-    assert (c['registros'], c['ident1'], c['ident5'], c['fora_do_periodo'], c['internacoes'],
+    assert (c['registros'], c['ident1'], c['ident5'], c['fora_do_periodo_1'], c['internacoes'],
             c['longa_permanencia']) == (6, 4, 1, 1, 3, 1)
     c = _contagens(raiz, 'RDDF1501')
     assert (c['registros'], c['sem_id'], c['cnes_invalido'], c['data_invalida'], c['internacoes']) == (5, 1, 1, 1, 2)
-    assert _contagens(raiz, 'RDGO2601')['fora_do_periodo'] == 1
+    assert _contagens(raiz, 'RDGO2601')['fora_do_periodo_1'] == 1
     vazia = pd.read_csv(os.path.join(_pasta(raiz), 'RDDF1502.csv.gz'))
     assert len(vazia) == 0 and list(vazia.columns) == R.SAIDA_COLS
     # the pure function on the rows of one file (RDGO1501)
@@ -124,9 +124,10 @@ def test_aggregates_per_hospital_year(tmp_path, monkeypatch, capsys):
 
 
 def test_long_stay_records(capsys):
-    """Long-stay records (IDENT 5) add their deaths, days and value to the hospital-year of their own DT_INTER and no
-    admission: a hospital-year with long-stay records only has internacoes 0; one admitted outside 2015-2025 is out;
-    a repeated number within IDENT 5 counts once, while an IDENT 1 and an IDENT 5 record of one number both count."""
+    """Long-stay records (IDENT 5) add their deaths, days and value, and no admission, to the hospital-year of their
+    competence, whatever their DT_INTER: a hospital-year with long-stay records only has internacoes 0; in a file of
+    2026 they are out (counted apart from the IDENT 1 records out); a repeated number within IDENT 5 counts once,
+    while an IDENT 1 and an IDENT 5 record of one number both count."""
     raw = pd.DataFrame([_linha('5215000000001', cnes='0000001', dt='20150105', morte='0', dias='4', valor='40.00'),
                         _linha('5215000000001', cnes='0000001', dt='20150301', morte='1', dias='20', valor='200.00',
                                ident='5'),
@@ -135,13 +136,44 @@ def test_long_stay_records(capsys):
                         _linha('5215000000002', cnes='0000009', dt='20160301', morte='0', dias='31', valor='310.00',
                                ident='5'),                                                   # repeated: the last
                         _linha('5215000000003', cnes='0000009', dt='20141201', morte='1', dias='30', valor='9.00',
-                               ident='5')],                                                  # 2014: out
+                               ident='5')],                                       # admitted in 2014: in 2016
                        columns=NOMES_DBF)
     s, c = R.agrega(raw, 201603)
-    assert s.astype(str).values.tolist() == [['0000001', '2015', '1', '1', '24', '240.0'],
-                                             ['0000009', '2016', '0', '0', '31', '310.0']]
-    assert (c['ident1'], c['ident5'], c['duplicadas'], c['fora_do_periodo'], c['internacoes'],
-            c['longa_permanencia']) == (1, 4, 1, 1, 1, 2)
+    assert s.astype(str).values.tolist() == [['0000001', '2015', '1', '0', '4', '40.0'],
+                                             ['0000001', '2016', '0', '1', '20', '200.0'],
+                                             ['0000009', '2016', '0', '1', '61', '319.0']]
+    assert (c['ident1'], c['ident5'], c['duplicadas'], c['fora_do_periodo_1'], c['fora_do_periodo_5'],
+            c['internacoes'], c['longa_permanencia']) == (1, 4, 1, 0, 0, 1, 3)
+    s, c = R.agrega(raw, 202601)                                       # the same records in a file of 2026
+    assert s.astype(str).values.tolist() == [['0000001', '2015', '1', '0', '4', '40.0']]
+    assert (c['fora_do_periodo_1'], c['fora_do_periodo_5'], c['longa_permanencia']) == (0, 3, 0)
+
+
+def test_long_stay_year_of_competence(tmp_path, monkeypatch, capsys):
+    """Ruling of 03/12/2026: an IDENT 5 record carries the original admission date in DT_INTER, so it counts in the
+    year of its file's competence: admitted in 2012 (or with no valid date) and billed in 06/2016, it counts in 2016;
+    in a file of 2026 it is out. An IDENT 1 record keeps the year of its DT_INTER (2015 billed in 2016, 2025 billed in
+    2026). The drops are printed per IDENT: invalid dates (IDENT 1 only) and years outside 2015-2025."""
+    arquivos = {'RDSP1606': [_linha('3516000000001', ident='5', dt='20120315', morte='1', dias='30', valor='300.00'),
+                             _linha('3516000000002', ident='5', dt='2012xx15', dias='2', valor='2.00'),
+                             _linha('3515000000001', dt='20151220', dias='5', valor='50.00')],
+                'RDSP2601': [_linha('3525000000001', ident='5', dt='20200101', morte='1', dias='9', valor='9.00'),
+                             _linha('3525000000002', dt='20251215', dias='3', valor='30.00'),
+                             _linha('3526000000001', dt='20260105', dias='4', valor='40.00')]}
+    raiz = _raiz(tmp_path, monkeypatch, arquivos, ufs=('SP',), meses=((2016, 6), (2026, 1)))
+    assert R.main(['--raiz', str(raiz)]) == 0
+    assert _saida(raiz).values.tolist() == [['0000001', '2015', '1', '0', '5', '50.00'],
+                                            ['0000001', '2016', '0', '1', '32', '302.00'],
+                                            ['0000001', '2025', '1', '0', '3', '30.00']]
+    c = _contagens(raiz, 'RDSP1606')
+    assert (c['data_invalida'], c['fora_do_periodo_1'], c['fora_do_periodo_5'], c['longa_permanencia']) == (0, 0, 0, 2)
+    c = _contagens(raiz, 'RDSP2601')
+    assert (c['data_invalida'], c['fora_do_periodo_1'], c['fora_do_periodo_5'], c['longa_permanencia']) == (0, 1, 1, 0)
+    texto = capsys.readouterr().out
+    assert ('date of admission invalid (IDENT 1) 0, outside 2015-2025: IDENT 1 by date of admission 1, IDENT 5 by '
+            'competence 1') in _linha_de(texto, 'RDSP2601')
+    assert 'IDENT 1 by date of admission 1, IDENT 5 by competence 1' in next(
+        l for l in texto.splitlines() if 'summed over the parts' in l)
 
 
 def test_within_file_duplicates(tmp_path, monkeypatch, capsys):

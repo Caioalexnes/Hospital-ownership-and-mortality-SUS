@@ -14,10 +14,10 @@ DIAS_PERM and VAL_TOT (CAMPOS), the competence being the file's (AAAAMM of its n
       never reused, and the folders of other runs are removed. The raw files are not part of it (16 GB; their
       checksums are in DATA_SHA256SUMS.txt).
   data/derived/sih/recursos_sih.csv.gz  cnes, ano, internacoes, obitos, dias, valor (SAIDA_COLS): the parts summed by
-      hospital and year, sorted by cnes and ano; one row per hospital and year with at least one SUS AIH of IDENT 1
-      or 5 (internacoes may be 0 where the year has long-stay records only); written only when every RD file of the
-      list has its part, when its estimated time fits in the time left or as the first step of a call, and again
-      when a part is newer than it.
+      hospital and year (ano: of admission for IDENT 1, of the competence for IDENT 5; rules below), sorted by cnes
+      and ano; one row per hospital and year with at least one SUS AIH of IDENT 1 or 5 (internacoes may be 0 where
+      the year has long-stay records only); written only when every RD file of the list has its part, when its
+      estimated time fits in the time left or as the first step of a call, and again when a part is newer than it.
 
 Rules (pap/implementation_notes.md, entries of 03/12/2026; the long-stay rule is the final review's M6 ruling):
   * The records read are those of IDENT 1 (01_sih.IDENT_NORMAL, an admission) and IDENT 5 (IDENT_LONGA, a long-stay
@@ -29,19 +29,22 @@ Rules (pap/implementation_notes.md, entries of 03/12/2026; the long-stay rule is
     of the id. The number removed is printed per part and in total. AIH numbers are not deduplicated across files
     (the notes say why), and an IDENT 1 and an IDENT 5 record of one number are both kept.
   * cnes: CNES, all digits, zero-padded to 7 characters; any other value (blank included) is dropped and counted.
-  * ano: the year of each record's DT_INTER read as a date AAAAMMDD, as code/06_amostra.py reads it for the analysis
-    population; a value that is not a date is dropped and counted (data_invalida); years outside 2015-2025
-    (01_sih.ANOS) are left out and counted (fora_do_periodo).
+  * ano: for an IDENT 1 record, the year of its DT_INTER read as a date AAAAMMDD, as code/06_amostra.py reads it for
+    the analysis population (a value that is not a date is dropped and counted, data_invalida); for an IDENT 5
+    record, the year of its competence (the file's AAAAMM), since its DT_INTER is the date of the original admission,
+    which may be years earlier (ruling of 03/12/2026, after the first real call: in RDSP1506, 6,603 of 9,413 IDENT 5
+    records had a DT_INTER outside 2015-2025). Years outside 2015-2025 (01_sih.ANOS) are left out and counted for
+    each IDENT (fora_do_periodo_1, fora_do_periodo_5).
   * internacoes: the IDENT 1 records (the admissions). Over every SUS AIH of the hospital, IDENT 1 and IDENT 5
     records alike (PAP Section 10 asks for the patient-days and the value paid of every SUS admission, and a
     long-stay continuation carries its own days, value and closing outcome): obitos, those with MORTE '1' (any other
     value is not a death); dias, the sum of DIAS_PERM, rounded to whole days; valor, the sum of VAL_TOT in reais,
     summed in cents and written with two decimals. A DIAS_PERM or VAL_TOT that is not a finite number counts as 0;
     how many, per field, is printed per part and in total.
-  The run prints, per part, the records read, the IDENT 1 and IDENT 5 records, the rows dropped by each rule, the
-  admissions and long-stay records counted and the values that were not numbers; and, when the output is written,
-  the same counts summed over the parts and the admissions by year of admission. It prints no sum of deaths, days or
-  value.
+  The run prints, per part, the records read, the IDENT 1 and IDENT 5 records, the rows dropped by each rule (the
+  invalid dates, IDENT 1 only, and the years outside the period for each IDENT), the admissions and long-stay records
+  counted and the values that were not numbers; and, when the output is written, the same counts summed over the
+  parts and the admissions by year of admission. It prints no sum of deaths, days or value.
 
 Time and memory (the author's computer: 3 GB of memory, Python 3.10, pandas 2.3): only the seven fields are decoded
 (code/dbc.py maps the records and decodes each distinct value once); measurements in the notes. The call stops
@@ -90,8 +93,8 @@ IDENT_LONGA = '5'                 # long stay (01_sih: 1 normal; 3 continuation;
 IDENTS = (sih.IDENT_NORMAL, IDENT_LONGA)
 SAIDA_COLS = ['cnes', 'ano', 'internacoes', 'obitos', 'dias', 'valor']
 CONTAGENS = ('registros', 'ident1', 'ident5', 'sem_id', 'duplicadas', 'cnes_invalido', 'data_invalida',
-             'fora_do_periodo', 'internacoes', 'longa_permanencia', 'hospital_anos', 'dias_nao_numericos',
-             'valor_nao_numericos')
+             'fora_do_periodo_1', 'fora_do_periodo_5', 'internacoes', 'longa_permanencia', 'hospital_anos',
+             'dias_nao_numericos', 'valor_nao_numericos')
 # Estimated time of the assembly per part: 5 ms, the allowance of code/02_hospitais.py for reading a part file (the
 # cloud took about 0.4 ms a part, 1.5 s for 3,726 synthetic parts with the writing; notes).
 SEGUNDOS_POR_PARTE_JUNTA = 0.005
@@ -143,11 +146,15 @@ def agrega(raw, competencia, anos=ANOS):
         s = ident == i
         fica[s] = sih.mantidos(pd.to_numeric(r['N_AIH'][s]).to_numpy(dtype='int64'), comp[s])
     conta['duplicadas'] = int((~fica).sum())
-    r = r[fica]
+    r, comp = r[fica], comp[fica]
     cnes = r['CNES'].astype(str).str.strip()
     ok_cnes = cnes.str.fullmatch(r'\d+').to_numpy(dtype=bool)
-    ano = ano_internacao(r['DT_INTER'])
-    sai = {'cnes_invalido': ~ok_cnes, 'data_invalida': np.isnan(ano), 'fora_do_periodo': ~np.isin(ano, anos)}
+    longa = (r['IDENT'] == IDENT_LONGA).to_numpy(dtype=bool)
+    ano = ano_internacao(r['DT_INTER'])                           # IDENT 1: the year of admission
+    ano[longa] = comp[longa] // 100                               # IDENT 5: the year of the competence
+    fora = ~np.isin(ano, anos)
+    sai = {'cnes_invalido': ~ok_cnes, 'data_invalida': np.isnan(ano), 'fora_do_periodo_1': fora & ~longa,
+           'fora_do_periodo_5': fora & longa}
     fica = np.ones(len(r), dtype=bool)
     for motivo, s in sai.items():                                 # each row counted at its first reason
         conta[motivo] = int((fica & s).sum())
@@ -284,8 +291,9 @@ def em_dia(caminho, pasta, nomes):
 # ---- report -------------------------------------------------------------------------------------------------------
 def _descartes(c):
     return ('%d without a valid AIH number, duplicates removed %d, CNES not a number %d, date of admission invalid '
-            '%d, admitted outside %d-%d %d' % (c['sem_id'], c['duplicadas'], c['cnes_invalido'], c['data_invalida'],
-                                               ANOS[0], ANOS[-1], c['fora_do_periodo']))
+            '(IDENT 1) %d, outside %d-%d: IDENT 1 by date of admission %d, IDENT 5 by competence %d'
+            % (c['sem_id'], c['duplicadas'], c['cnes_invalido'], c['data_invalida'], ANOS[0], ANOS[-1],
+               c['fora_do_periodo_1'], c['fora_do_periodo_5']))
 
 
 def _nao_numericos(c):

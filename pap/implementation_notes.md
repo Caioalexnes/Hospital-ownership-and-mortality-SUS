@@ -1342,9 +1342,11 @@ files in temporary folders only.
   not).
 - **M6** (`12_recursos_sih.py`; written here before any run, by the controller's ruling): `internacoes` counts
   `IDENT` 1 records (admissions); `obitos`, `dias` and `valor` are summed over `IDENT` 1 and `IDENT` 5 records, every
-  SUS AIH of the hospital, each in the year of its own DT_INTER. Reason: PAP Section 10 asks for the patient-days and
-  the value paid of every SUS admission, and a long-stay continuation AIH carries its own days, value and closing
-  outcome; leaving it out would understate occupancy, value per admission and deaths where long stays concentrate.
+  SUS AIH of the hospital, each in the year of its own DT_INTER (**superseded** for `IDENT` 5: the year of its
+  competence, entry "long-stay records in the year of their competence" below). Reason: PAP Section 10 asks for the
+  patient-days and the value paid of every SUS admission, and a long-stay continuation AIH carries its own days,
+  value and closing outcome; leaving it out would understate occupancy, value per admission and deaths where long
+  stays concentrate.
   A number repeated within a file is kept once within each IDENT (an `IDENT` 1 and an `IDENT` 5 record of one number
   both count); `IDENT` 3 and 4 are not read. A hospital-year with long-stay records only has `internacoes` 0 (13
   drops it at `internacoes_zero`). The counts per part and in total add the `IDENT` 5 records read and counted.
@@ -1382,3 +1384,27 @@ files in temporary folders only.
   (n 8,308,054; F 125.9494, 139.6524, 74.7920). Every sample joined with 0 admissions without an outcome row.
   Time 47 minutes; peak memory 4.9 GB (cloud machine of 7 GB). The WRE took 167 s.
 - The rehearsal's estimates are of random outcomes and mean nothing; they were deleted after this entry.
+
+## 03/12/2026: long-stay records in the year of their competence (`code/12_recursos_sih.py`; ruling before any resource number is seen)
+
+- Reason. The first real call of `12_recursos_sih.py` on the author's computer showed that an `IDENT` 5 record (a
+  long-stay continuation AIH) carries in `DT_INTER` the date of the patient's original admission, not of the period
+  it bills: in `RDSP1506`, 6,603 of the 9,413 `IDENT` 5 records fell outside 2015-2025 by that date. Under the M6 rule
+  (each record in the year of its own `DT_INTER`), long stays that began before 2015 dropped out entirely, and the
+  later continuations of a stay piled onto its admission year instead of the years whose days and value they bill.
+- Ruling (controller, 03/12/2026, before any resource number is seen): an `IDENT` 5 record is assigned to the year of
+  its competence, the RD file's `AAAAMM` (already passed to `agrega` as `competencia`), and kept for competence years
+  2015-2025, so a long-stay record in a file of 2026 is out. An `IDENT` 1 record keeps the year of its `DT_INTER`, as
+  before. `DT_INTER` is not used for `IDENT` 5 records, so an invalid date there drops nothing.
+- Counts: the drops are printed per `IDENT`, per part and in total: invalid dates (`IDENT` 1 only, `data_invalida`),
+  and years outside the period for each `IDENT` (`fora_do_periodo_1` by date of admission, `fora_do_periodo_5` by
+  competence; the part counts replace the single `fora_do_periodo`).
+- Consequence for the output: `ano` is the year of admission for the admissions (`internacoes`, and the deaths, days
+  and value of `IDENT` 1 records) and the year billed for the long-stay records. `internacoes` is unchanged. The code
+  change makes a new run folder of parts (fingerprint), so the parts of the first real call are not reused and every
+  RD file is read again.
+- Tests (`tests/test_recursos_sih.py`): `test_long_stay_year_of_competence` (synthetic DBF files: an `IDENT` 5 record
+  admitted in 2012, and one with an invalid date, in the 06/2016 file count in 2016; an `IDENT` 5 record in a 2026
+  file is out and counted as `fora_do_periodo_5`; `IDENT` 1 records keep their `DT_INTER` year, 2015 billed in 2016
+  and 2025 billed in 2026, and one of 2026 is out as `fora_do_periodo_1`; the printed drops per `IDENT`);
+  `test_long_stay_records` updated to the rule.
