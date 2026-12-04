@@ -13,11 +13,12 @@ DIAS_PERM and VAL_TOT (CAMPOS), the competence being the file's (AAAAMM of its n
       that importing this script loads), as code/06_amostra.py names its run folders: parts made by other code are
       never reused, and the folders of other runs are removed. The raw files are not part of it (16 GB; their
       checksums are in DATA_SHA256SUMS.txt).
-  data/derived/sih/recursos_sih.csv.gz  cnes, ano, internacoes, obitos, dias, valor (SAIDA_COLS): the parts summed by
-      hospital and year (ano: of admission for IDENT 1, of the competence for IDENT 5; rules below), sorted by cnes
-      and ano; one row per hospital and year with at least one SUS AIH of IDENT 1 or 5 (internacoes may be 0 where
-      the year has long-stay records only); written only when every RD file of the list has its part, when its
-      estimated time fits in the time left or as the first step of a call, and again when a part is newer than it.
+  data/derived/sih/recursos_sih.csv.gz  cnes, ano, internacoes, obitos, obitos_1, dias, valor (SAIDA_COLS): the parts
+      summed by hospital and year (ano: the year of admission for IDENT 1 records, the year billed, that of the
+      competence, for IDENT 5 records; rules below), sorted by cnes and ano; one row per hospital and year with at
+      least one SUS AIH of IDENT 1 or 5 (internacoes may be 0 where the year has long-stay records only); written
+      only when every RD file of the list has its part, when its estimated time fits in the time left or as the
+      first step of a call, and again when a part is newer than it.
 
 Rules (pap/implementation_notes.md, entries of 03/12/2026; the long-stay rule is the final review's M6 ruling):
   * The records read are those of IDENT 1 (01_sih.IDENT_NORMAL, an admission) and IDENT 5 (IDENT_LONGA, a long-stay
@@ -35,12 +36,14 @@ Rules (pap/implementation_notes.md, entries of 03/12/2026; the long-stay rule is
     which may be years earlier (ruling of 03/12/2026, after the first real call: in RDSP1506, 6,603 of 9,413 IDENT 5
     records had a DT_INTER outside 2015-2025). Years outside 2015-2025 (01_sih.ANOS) are left out and counted for
     each IDENT (fora_do_periodo_1, fora_do_periodo_5).
-  * internacoes: the IDENT 1 records (the admissions). Over every SUS AIH of the hospital, IDENT 1 and IDENT 5
-    records alike (PAP Section 10 asks for the patient-days and the value paid of every SUS admission, and a
-    long-stay continuation carries its own days, value and closing outcome): obitos, those with MORTE '1' (any other
-    value is not a death); dias, the sum of DIAS_PERM, rounded to whole days; valor, the sum of VAL_TOT in reais,
-    summed in cents and written with two decimals. A DIAS_PERM or VAL_TOT that is not a finite number counts as 0;
-    how many, per field, is printed per part and in total.
+  * internacoes: the IDENT 1 records (the admissions); obitos_1: those of them with MORTE '1' (any other value is
+    not a death), the deaths of the admissions, from which code/13_recursos.py takes the survivors (internacoes -
+    obitos_1; ruling of 03/12/2026). Over every SUS AIH of the hospital, IDENT 1 and IDENT 5 records alike (PAP
+    Section 10 asks for the patient-days and the value paid of every SUS admission, and a long-stay continuation
+    carries its own days, value and closing outcome): obitos, the records with MORTE '1' (information: it adds the
+    deaths closing long-stay records, which are not admissions of the year); dias, the sum of DIAS_PERM, rounded to
+    whole days; valor, the sum of VAL_TOT in reais, summed in cents and written with two decimals. A DIAS_PERM or
+    VAL_TOT that is not a finite number counts as 0; how many, per field, is printed per part and in total.
   The run prints, per part, the records read, the IDENT 1 and IDENT 5 records, the rows dropped by each rule (the
   invalid dates, IDENT 1 only, and the years outside the period for each IDENT), the admissions and long-stay records
   counted and the values that were not numbers; and, when the output is written, the same counts summed over the
@@ -91,7 +94,8 @@ CAMPOS = ['N_AIH', 'IDENT', 'CNES', 'DT_INTER', 'MORTE', 'DIAS_PERM', 'VAL_TOT']
 MORTE_SIM = '1'
 IDENT_LONGA = '5'                 # long stay (01_sih: 1 normal; 3 continuation; 4 civil registry; 5 long stay)
 IDENTS = (sih.IDENT_NORMAL, IDENT_LONGA)
-SAIDA_COLS = ['cnes', 'ano', 'internacoes', 'obitos', 'dias', 'valor']
+SAIDA_COLS = ['cnes', 'ano', 'internacoes', 'obitos', 'obitos_1', 'dias', 'valor']
+SOMAS = ['internacoes', 'obitos', 'obitos_1', 'dias', 'centavos']    # summed by hospital and year (valor in cents)
 CONTAGENS = ('registros', 'ident1', 'ident5', 'sem_id', 'duplicadas', 'cnes_invalido', 'data_invalida',
              'fora_do_periodo_1', 'fora_do_periodo_5', 'internacoes', 'longa_permanencia', 'hospital_anos',
              'dias_nao_numericos', 'valor_nao_numericos')
@@ -164,12 +168,13 @@ def agrega(raw, competencia, anos=ANOS):
     conta['dias_nao_numericos'] = int(np.isnan(dias).sum())
     conta['valor_nao_numericos'] = int(np.isnan(centavos).sum())
     normal = (r['IDENT'] == sih.IDENT_NORMAL).to_numpy(dtype=bool)[fica]
+    morte = r['MORTE'].to_numpy(dtype=object)[fica] == MORTE_SIM
     g = pd.DataFrame({'cnes': cnes.to_numpy(dtype=object)[fica], 'ano': ano[fica].astype('int64'),
                       'internacoes': normal.astype('int64'),
-                      'obitos': (r['MORTE'].to_numpy(dtype=object)[fica] == MORTE_SIM).astype('int64'),
+                      'obitos': morte.astype('int64'), 'obitos_1': (morte & normal).astype('int64'),
                       'dias': np.nan_to_num(dias), 'centavos': np.nan_to_num(centavos).astype('int64')})
     g['cnes'] = g['cnes'].astype(str).str.zfill(7)
-    out = g.groupby(['cnes', 'ano'], as_index=False, sort=True)[['internacoes', 'obitos', 'dias', 'centavos']].sum()
+    out = g.groupby(['cnes', 'ano'], as_index=False, sort=True)[SOMAS].sum()
     conta['internacoes'] = int(normal.sum())
     conta['longa_permanencia'] = int((~normal).sum())
     conta['hospital_anos'] = len(out)
@@ -182,6 +187,7 @@ def _de_centavos(g):
                         'ano': g['ano'].to_numpy(dtype='int64'),
                         'internacoes': g['internacoes'].to_numpy(dtype='int64'),
                         'obitos': g['obitos'].to_numpy(dtype='int64'),
+                        'obitos_1': g['obitos_1'].to_numpy(dtype='int64'),
                         'dias': np.round(g['dias'].to_numpy(dtype=float)).astype('int64'),
                         'valor': g['centavos'].to_numpy(dtype='int64') / 100})
     return out[SAIDA_COLS]
@@ -273,11 +279,11 @@ def junta(pasta, nomes):
     if dados.strip():
         p = pd.read_csv(io.BytesIO(dados), names=SAIDA_COLS, header=None, keep_default_na=False,
                         dtype={'cnes': str, 'ano': 'int64', 'internacoes': 'int64', 'obitos': 'int64',
-                               'dias': 'int64', 'valor': float})
+                               'obitos_1': 'int64', 'dias': 'int64', 'valor': float})
     else:
         p = pd.DataFrame({c: pd.Series(dtype=object if c == 'cnes' else 'int64') for c in SAIDA_COLS})
     p['centavos'] = np.round(p['valor'].to_numpy(dtype=float) * 100).astype('int64')
-    g = p.groupby(['cnes', 'ano'], as_index=False, sort=True)[['internacoes', 'obitos', 'dias', 'centavos']].sum()
+    g = p.groupby(['cnes', 'ano'], as_index=False, sort=True)[SOMAS].sum()
     total['hospital_anos'] = len(g)
     return _de_centavos(g), total
 

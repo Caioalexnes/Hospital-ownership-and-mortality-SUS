@@ -1184,7 +1184,8 @@ author's go-ahead. Tests (`tests/test_recursos_sih.py`) use synthetic DBF files 
 
 - **Output** `data/derived/sih/recursos_sih.csv.gz`: `cnes, ano, internacoes, obitos, dias, valor`, one row per
   establishment and year of admission (2015-2025) with at least one SUS admission, all diagnoses and ages: the SIH
-  side of the resource comparison (PAP Section 10: SUS admissions; survivors, `internacoes` minus `obitos`, in Task 8;
+  side of the resource comparison (PAP Section 10: SUS admissions; survivors, `internacoes` minus `obitos`, in Task 8
+  (**superseded**: `internacoes` minus `obitos_1`, entry "survivors from the deaths of the admissions" below);
   patient-days; value paid).
 - **Input**: every RD file of `01_sih.esperados()` (3,726 files, processing months 01/2015 to 06/2026, so an
   admission of late 2025 billed in 2026 counts), read through `code/dbc.py`: only `N_AIH, IDENT, CNES, DT_INTER,
@@ -1257,7 +1258,8 @@ Written before any outcome is read (Phase 2 plan, Task 8). It reads outputs of e
 exists. Descriptive: no test is registered, and the code treats the numbers the same way.
 
 - **Measures** per hospital-year: SUS-attributed hours of each category (`horas_hosp_<categoria>` x `fatia_sus`; only
-  the hospital hours are used) per 1,000 SUS admissions and per 1,000 survivors (`internacoes - obitos`); SUS beds the
+  the hospital hours are used) per 1,000 SUS admissions and per 1,000 survivors (`internacoes - obitos`;
+  **superseded**: `internacoes - obitos_1`, entry "survivors from the deaths of the admissions" below); SUS beds the
   same two ways; `ocupacao` = `dias` / (`leitos_sus` x days of the year, 366 in leap years); `valor_medio` = `valor` /
   `internacoes`. A zero denominator gives NaN, and the run prints the count per measure.
 - **Sample**: main years (2015-2019, 2022-2025), starting from the hospital-years of `recursos.csv.gz` with `leitos_exist` > 0 (PAP: "hospitals with beds"), then a SIH row with `internacoes` > 0, a defined type
@@ -1351,7 +1353,8 @@ files in temporary folders only.
   both count); `IDENT` 3 and 4 are not read. A hospital-year with long-stay records only has `internacoes` 0 (13
   drops it at `internacoes_zero`). The counts per part and in total add the `IDENT` 5 records read and counted.
   Consequence: `valor_medio` is the value of all SUS AIHs over admissions, and survivors are admissions minus the
-  deaths of all AIHs.
+  deaths of all AIHs (**superseded**: minus the deaths of the admissions, `obitos_1`, entry "survivors from the
+  deaths of the admissions" below).
 - **M7**: README status (Phase 2 in progress), step 11 (rehearsal, `tee -a` log, run record, guards,
   `--sobrescrever`) and step 13 (in the cloud with `recursos.csv.gz` and `recursos_sih.csv.gz` staged; writes
   `13_recursos_amostra.csv`); Phase 2 plan, Task 9: Step 0 the rehearsal, the guards listed before the gate, Step 2
@@ -1408,3 +1411,25 @@ files in temporary folders only.
   file is out and counted as `fora_do_periodo_5`; `IDENT` 1 records keep their `DT_INTER` year, 2015 billed in 2016
   and 2025 billed in 2026, and one of 2026 is out as `fora_do_periodo_1`; the printed drops per `IDENT`);
   `test_long_stay_records` updated to the rule.
+
+## 03/12/2026: survivors from the deaths of the admissions (`code/12_recursos_sih.py`, `code/13_recursos.py`; ruling before any resource number is seen)
+
+- Reason (scoped review of 12 and 13, a mismatch left by M6): `13_recursos.py` computed the survivors as
+  `internacoes - obitos`, but since M6 `obitos` counts the deaths on `IDENT` 1 and `IDENT` 5 records while
+  `internacoes` counts only `IDENT` 1 records. A death that closes a long stay was subtracted from admissions it is
+  not one of, so survivors were understated, and they could turn negative (or zero, a measure left undefined) in
+  hospital-years where long-stay closings are frequent, such as psychiatric and long-term care hospitals.
+- Ruling (controller, 03/12/2026): `12_recursos_sih.py` also writes `obitos_1`, the deaths on `IDENT` 1 records
+  (`MORTE` '1'), and `13_recursos.py` computes the survivors as `internacoes - obitos_1`. `obitos` (`IDENT` 1 and 5)
+  stays in the output as information. The output columns are now `cnes, ano, internacoes, obitos, obitos_1, dias,
+  valor`.
+- `ano` (recorded in the docstrings of 12 and 13): the year of admission (`DT_INTER`) for `IDENT` 1 records, and the
+  year billed, that of the competence, for `IDENT` 5 records (entry "long-stay records in the year of their
+  competence" above). So `internacoes` and `obitos_1` are admissions of the year, while `obitos`, `dias` and `valor`
+  also hold what long stays billed in the year.
+- The change to 12 makes a new run folder of parts (fingerprint); its parts are made again.
+- Tests: `tests/test_recursos_sih.py`, `test_deaths_of_admissions_apart` (a hospital-year with 2 admissions, one
+  death among them, and three deaths on long-stay records: `obitos` 4, `obitos_1` 1), and `obitos_1` in every
+  expected row; `tests/test_recursos_analise.py`, `test_per_survivor` (1,000 admissions, `obitos` 300, `obitos_1`
+  100: 900 survivors) and `test_survivors_positive_when_long_stay_deaths_exceed_admissions` (100 admissions, `obitos`
+  250, `obitos_1` 10: 90 survivors, every per-survivor measure positive).

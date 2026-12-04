@@ -16,8 +16,8 @@ ANOS = [2015, 2016, 2020, 2022]          # 2020 is a COVID year: not a main year
 
 def _linha(**kw):
     base = {'cnes': '0000001', 'ano': 2015, 'horas_hosp_medico': 100.0, 'horas_hosp_enfermeiro': 200.0,
-            'horas_hosp_tecnico': 400.0, 'leitos_sus': 10, 'fatia_sus': 0.6, 'internacoes': 1000, 'obitos': 100,
-            'dias': 3000, 'valor': 500000.0}
+            'horas_hosp_tecnico': 400.0, 'leitos_sus': 10, 'fatia_sus': 0.6, 'internacoes': 1000, 'obitos': 300,
+            'obitos_1': 100, 'dias': 3000, 'valor': 500000.0}       # obitos: IDENT 1 and 5; obitos_1: IDENT 1 only
     base.update(kw)
     return base
 
@@ -31,9 +31,20 @@ def test_hours_apportioned():
 
 
 def test_per_survivor():
+    """Survivors are the admissions less their own deaths, internacoes - obitos_1 (1,000 - 100), not obitos."""
     m = R.medidas(pd.DataFrame([_linha()]))
     assert np.isclose(m['horas_medico_por_mil_sobreviventes'].iloc[0], 60.0 * 1000 / 900)
     assert np.isclose(m['leitos_sus_por_mil_sobreviventes'].iloc[0], 10.0 * 1000 / 900)
+
+
+def test_survivors_positive_when_long_stay_deaths_exceed_admissions():
+    """Ruling of 03/12/2026: a hospital-year whose deaths on long-stay records (IDENT 5) exceed its admissions keeps
+    positive survivors, since they come from the deaths of the admissions only (100 admissions, 250 deaths over
+    IDENT 1 and 5 records, 10 of them on admissions: 90 survivors)."""
+    m = R.medidas(pd.DataFrame([_linha(internacoes=100, obitos=250, obitos_1=10)]))
+    assert np.isclose(m['horas_medico_por_mil_sobreviventes'].iloc[0], 60.0 * 1000 / 90)
+    assert np.isclose(m['leitos_sus_por_mil_sobreviventes'].iloc[0], 10.0 * 1000 / 90)
+    assert (m[[c for c in R.MEDIDAS if c.endswith('_sobreviventes')]].iloc[0] > 0).all()
 
 
 def test_occupancy_and_value():
@@ -44,8 +55,8 @@ def test_occupancy_and_value():
 
 
 def test_zero_denominators_are_nan_and_counted():
-    d = pd.DataFrame([_linha(cnes='0000001', obitos=1000), _linha(cnes='0000002', leitos_sus=0),
-                      _linha(cnes='0000003', internacoes=0, obitos=0)])
+    d = pd.DataFrame([_linha(cnes='0000001', obitos=1000, obitos_1=1000), _linha(cnes='0000002', leitos_sus=0),
+                      _linha(cnes='0000003', internacoes=0, obitos=0, obitos_1=0)])
     m = R.medidas(d)
     assert np.isnan(m['horas_medico_por_mil_sobreviventes'].iloc[0])
     assert np.isnan(m['leitos_sus_por_mil_sobreviventes'].iloc[0])
@@ -76,7 +87,8 @@ def _raiz(raiz, n=40, semente=3, fatia_baixa=()):
             rec.append({'cnes': c, 'ano': a, 'uf': uf[c], 'leitos_exist': leitos + 5, 'leitos_sus': leitos,
                         'fatia_sus': fatia, 'horas_hosp_medico': 1000 + efeito * 50 + rng.normal(0, 30),
                         'horas_hosp_enfermeiro': 2000.0, 'horas_hosp_tecnico': 4000.0})
-            sihl.append({'cnes': c, 'ano': a, 'internacoes': interna, 'obitos': interna // 10, 'dias': interna * 4,
+            sihl.append({'cnes': c, 'ano': a, 'internacoes': interna, 'obitos': interna // 10 + interna // 20,
+                         'obitos_1': interna // 10, 'dias': interna * 4,
                          'valor': interna * (800.0 + 100 * TIPOS.index(tipo[c]) + rng.normal(0, 5))})
             for _ in range(int(rng.integers(2, 8))):
                 am.append({'cnes': c, 'ano': a, 'condicao': CONDS[int(rng.integers(0, 4))],

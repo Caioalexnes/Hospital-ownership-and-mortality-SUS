@@ -6,7 +6,11 @@ Reads
   data/derived/recursos.csv.gz            09_recursos.py: cnes, ano, uf, leitos_exist, leitos_sus, fatia_sus and the
                                           hospital hours horas_hosp_<medico|enfermeiro|tecnico> (the other hours are
                                           not read);
-  data/derived/sih/recursos_sih.csv.gz    12_recursos_sih.py: cnes, ano, internacoes, obitos, dias, valor;
+  data/derived/sih/recursos_sih.csv.gz    12_recursos_sih.py: cnes, ano, internacoes, obitos, obitos_1, dias,
+                                          valor. internacoes and obitos_1 are the admissions (IDENT 1 records) and
+                                          their deaths; obitos, dias and valor are over IDENT 1 and long-stay
+                                          (IDENT 5) records. ano is the year of admission for IDENT 1 records and
+                                          the year billed (the competence) for IDENT 5 records;
   data/derived/hospitais_mes.csv.gz       the type of the hospital-year, 04_distancias.tipo_no_ano (the type held in
                                           most months);
   data/derived/amostra.csv.gz             06_amostra.py, columns cnes, ano, condicao, idade, sexo, charlson_pre: the
@@ -16,7 +20,9 @@ CNES codes are 7-character text (02_hospitais.cnes7).
 Measures per hospital-year (medidas; PAP Section 10). Hours are apportioned by the SUS share of beds: the SUS-attributed
 hours of a category are horas_hosp_<categoria> x fatia_sus. Then
   horas_<categoria>_por_mil_internacoes / _por_mil_sobreviventes   attributed hours per 1,000 SUS admissions, and per
-                                          1,000 survivors (internacoes - obitos);
+                                          1,000 survivors (internacoes - obitos_1, the admissions less their own
+                                          deaths; obitos, which adds the deaths closing long-stay records, is not
+                                          used: ruling of 03/12/2026);
   leitos_sus_por_mil_internacoes / _por_mil_sobreviventes          SUS beds, the same way;
   ocupacao                                dias / (leitos_sus x days of the year; 366 in leap years);
   valor_medio                             valor / internacoes.
@@ -90,10 +96,11 @@ def _por(num, den):
 
 
 def medidas(df):
-    """df (cnes, ano, horas_hosp_<categoria>, leitos_sus, fatia_sus, internacoes, obitos, dias, valor, ...) with the
-    columns MEDIDAS added (the other columns are kept)."""
+    """df (cnes, ano, horas_hosp_<categoria>, leitos_sus, fatia_sus, internacoes, obitos_1, dias, valor, ...) with
+    the columns MEDIDAS added (the other columns are kept). Survivors are internacoes - obitos_1: the deaths of the
+    admissions (IDENT 1 records) only, not obitos, which also counts the deaths closing long-stay records."""
     m = df.copy()
-    sobrev = m['internacoes'] - m['obitos']
+    sobrev = m['internacoes'] - m['obitos_1']
     for c in CATEGORIAS:
         atribuidas = m['horas_hosp_' + c] * m['fatia_sus']
         m[f'horas_{c}_por_mil_internacoes'] = 1000 * _por(atribuidas, m['internacoes'])
