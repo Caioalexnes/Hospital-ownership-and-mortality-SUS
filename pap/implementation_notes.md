@@ -1368,3 +1368,17 @@ files in temporary folders only.
   `07_primeiro_estagio.py` on the synthetic sample, and its world has every admission joined and a few codes
   outside SAIDAPERM.CNV), `tests/test_ensaio_desfechos.py` (new), `tests/test_recursos_sih.py` (long stays),
   `tests/test_recursos_analise.py` (the first step).
+
+## 03/12/2026: rehearsal of the outcome run on synthetic outcomes (no real outcome read)
+
+- Plan Task 9, Step 0. In a separate cloud root (`/home/claude/ens`, real folders and per-file hard links, no
+  symbolic link), code at 83f3734: the six variant samples and the main sample of the real runs, the base files of
+  2015-2026, and synthetic outcome files written by `code/ensaio_desfechos.py` keyed to the base ids (10% deaths,
+  3% transfers, random draws; marker file `DESFECHOS_SINTETICOS.json`). No real outcome file exists in the cloud; the
+  sealed files stay on the author's computer.
+- `11_estimacao.py` ran end to end with B = 9,999: 92 rows (principal 24, path 1 24, each check 2-3), 11 notes
+  (Check 12 on the stroke, heart failure and pneumonia rows of path 2; the c8 reference-group mean), no failed cell,
+  no F below 10. The guard passed: the first stage of principal x pooled equals `results/07_primeiro_estagio.csv`
+  (n 8,308,054; F 125.9494, 139.6524, 74.7920). Every sample joined with 0 admissions without an outcome row.
+  Time 47 minutes; peak memory 4.9 GB (cloud machine of 7 GB). The WRE took 167 s.
+- The rehearsal's estimates are of random outcomes and mean nothing; they were deleted after this entry.
