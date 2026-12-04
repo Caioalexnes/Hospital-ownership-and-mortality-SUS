@@ -1433,3 +1433,20 @@ files in temporary folders only.
   expected row; `tests/test_recursos_analise.py`, `test_per_survivor` (1,000 admissions, `obitos` 300, `obitos_1`
   100: 900 survivors) and `test_survivors_positive_when_long_stay_deaths_exceed_admissions` (100 admissions, `obitos`
   250, `obitos_1` 10: 90 survivors, every per-survivor measure positive).
+
+## 04/12/2026: the registered estimates on the real outcomes (plan Task 9, Step 2)
+
+- The author's go-ahead: 3 December 2026, in the conversation, after Tasks 1-8, the final review and the rehearsal.
+- The twelve outcome files `desfechos_2015.csv.gz` to `desfechos_2026.csv.gz` were copied from the author's
+  computer to the cloud run copy; the md5 of each copy equals that of the author's file (`results/11_execucao.json`
+  holds them). No synthetic outcome file or marker was in the run copy (`desfechos_sinteticos: false`).
+- Run: `code/11_estimacao.py`, code at 760da3b, B = 9,999, from 23:45 on 3 December to 00:32 on 4 December 2026
+  (Brasília time), peak memory 5,155 MB; log `results/logs/11_20261203.txt`. The guard passed (the first stage of
+  principal x pooled equals `results/07_primeiro_estagio.csv`: n 8,308,054; F 125.95, 139.65, 74.79). Every sample
+  joined with 0 admissions without an outcome row; 0 invalid death, transfer or length-of-stay values; 122
+  admissions with `MORTE` = 1 and `COBRANCA` outside 41-43 (information); 0 `COBRANCA` codes outside SAIDAPERM.CNV.
+- Output: `results/11_estimativas.csv` (92 rows; no failed cell; no F below 10; notes: Check 12 on the stroke,
+  heart failure and pneumonia rows of path 2, and the c8 reference-group mean), `results/11_desfechos.csv`,
+  `results/11_execucao.json`. The WRE p-value and the clustered p-value of each primary contrast fall on the same
+  side of its Holm threshold (`wre_discorda` False for both).
+- Nothing in the code, the samples or the specifications was changed after the outcomes were read.

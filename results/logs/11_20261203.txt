@@ -1,0 +1,44 @@
+conditions flagged by Check 12: avc, ic, pneumonia
+parts: data/derived/estimacao_partes/274845a42f725546
+guard: the first stage of principal, conjunta equals results/07_primeiro_estagio.csv (n 8308054; F tipo_filantropico 125.9494, tipo_lucrativo 139.6524, tipo_oss 74.7920) (80 s)
+outcome files: 13463209 rows, 13463209 ids (33 s)
+amostra_minimo6: 9825117 admissions, death invalid 0, without an outcome row 0 (33 s)
+iv c4_minimo6, conjunta: n 8308054, morte: filantropico 0.651 (0.606), lucrativo -7.259 (1.919), oss 4.494 (5.340) (112 s)
+amostra_minimo24: 9825117 admissions, death invalid 0, without an outcome row 0 (37 s)
+iv c4_minimo24, conjunta: n 8308054, morte: filantropico -0.083 (0.571), lucrativo -7.260 (1.738), oss 3.952 (4.808) (108 s)
+amostra_com_eletivas: 10372394 admissions, death invalid 0, without an outcome row 0 (37 s)
+iv c6_com_eletivas, conjunta: n 8773411, morte: filantropico 0.295 (0.645), lucrativo -6.753 (1.933), oss 3.516 (5.444) (119 s)
+amostra_so_contratos: 9825117 admissions, death invalid 0, without an outcome row 0 (35 s)
+iv c9a_so_contratos, conjunta: n 8308054, morte: filantropico 0.534 (0.604), lucrativo -6.727 (1.858), oss 4.164 (5.030) (107 s)
+amostra_sem_duvida: 9393856 admissions, death invalid 0, without an outcome row 0 (33 s)
+iv c9b_sem_duvida, conjunta: n 7943789, morte: filantropico 1.121 (0.595), lucrativo -6.149 (1.784), oss 0.850 (4.707) (109 s)
+amostra_continuo: 9825117 admissions, death invalid 0, without an outcome row 0 (35 s)
+iv c9c_continuo, conjunta: n 8308054, morte: filantropico 0.533 (0.588), lucrativo -7.248 (1.909), oss 5.971 (3.559) (120 s)
+amostra: 9825117 admissions, death invalid 0, without an outcome row 0 (43 s)
+iv principal, iam: n 1146692, morte: filantropico 1.044 (0.622), lucrativo -3.815 (1.587), oss 7.438 (3.814) (11 s)
+iv c12_sem_sinalizadas, conjunta: n 1146692, morte: filantropico 1.044 (0.622), lucrativo -3.815 (1.587), oss 7.438 (3.814) (12 s)
+ajuste ajuste, iam: n 1149532, morte: filantropico -2.708 (0.321), lucrativo -4.176 (0.610), oss -0.885 (0.551) (5 s)
+iv principal, ic: n 1738792, morte: filantropico 1.033 (0.754), lucrativo -3.239 (1.624), oss 12.228 (5.761) (16 s)
+ajuste ajuste, ic: n 1743986, morte: filantropico -1.219 (0.301), lucrativo -5.100 (0.924), oss 0.628 (1.308) (6 s)
+iv principal, avc: n 1939944, morte: filantropico 1.359 (0.662), lucrativo -2.336 (4.428), oss 1.130 (3.779) (17 s)
+ajuste ajuste, avc: n 1944771, morte: filantropico -2.242 (0.510), lucrativo -7.220 (0.782), oss 1.139 (1.089) (7 s)
+iv principal, pneumonia: n 3482626, morte: filantropico -0.086 (0.802), lucrativo -10.339 (2.544), oss -2.363 (9.861) (32 s)
+ajuste ajuste, pneumonia: n 3489930, morte: filantropico -0.460 (0.391), lucrativo -5.669 (0.999), oss 2.701 (1.667) (20 s)
+ajuste c10_proprio_municipio, conjunta: n 5961252, morte: filantropico -2.118 (0.525), lucrativo -7.092 (1.200), oss -0.311 (1.305) (41 s)
+iv c3_sem_capitais, conjunta: n 6963977, morte: filantropico -0.209 (0.494), lucrativo -4.781 (1.590), oss -2.106 (4.059) (87 s)
+iv principal, conjunta: n 8308054, morte: filantropico 0.521 (0.603), lucrativo -6.646 (1.857), oss 3.740 (5.162) (265 s)
+iv principal, conjunta: WRE, B 9999: filantropico t 0.864 p 0.4086, lucrativo t -3.579 p 0.0004 (152 s)
+iv c2_regiao_saude_ano, conjunta: n 8308054, morte: filantropico -0.955 (0.728), lucrativo -7.241 (1.780), oss 12.687 (7.057) (144 s)
+iv c7_charlson_todos, conjunta: n 8308054, morte: filantropico 0.534 (0.602), lucrativo -6.634 (1.852), oss 3.582 (5.200) (157 s)
+iv_2tipos c8_dois_tipos, conjunta: n 8308054, morte: filantropico 0.545 (0.583), lucrativo -5.781 (2.159); notes: media_publico: mean over the reference group (publico and oss) (131 s)
+iv c11_diag4, conjunta: n 8308054, morte: filantropico 0.590 (0.609), lucrativo -6.777 (1.844), oss 3.668 (5.164) (158 s)
+ajuste ajuste, conjunta: n 8328232, morte: filantropico -1.249 (0.313), lucrativo -5.700 (0.616), oss 1.547 (1.082) (218 s)
+ajuste c11_diag4, conjunta: n 8328232, morte: filantropico -1.220 (0.311), lucrativo -5.666 (0.607), oss 1.534 (1.077) (70 s)
+iv c1_com_covid, conjunta: n 9804844, morte: filantropico 0.597 (0.619), lucrativo -7.178 (1.950), oss 3.321 (4.987) (173 s)
+primary contrasts:
+       contraste      coef       ep        p   p_holm    p_wre wre_discorda       f_sw       n  media_publico  perdidos
+    filantropico  0.520713 0.602835 0.387750 0.387750 0.408641        False 125.949397 8308054       14.91944         0
+       lucrativo -6.646296 1.857171 0.000348 0.000696 0.000400        False 139.652359 8308054       14.91944         0
+rows with a note: 11 of 92
+peak memory: 5155 MB
+written: /home/claude/real/results/11_estimativas.csv (92 rows), /home/claude/real/results/11_desfechos.csv, /home/claude/real/results/11_execucao.json

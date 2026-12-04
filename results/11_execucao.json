@@ -1,0 +1,53 @@
+{
+  "script": "code/11_estimacao.py",
+  "impressao": "274845a42f725546",
+  "pasta_partes": "data/derived/estimacao_partes/274845a42f725546",
+  "b_wre": 9999,
+  "teste": false,
+  "commit": "760da3b3bf01df4f129b311f43782daaa4066e83",
+  "codigo_alterado": [],
+  "desfechos_sinteticos": false,
+  "entradas": {
+    "results/10_margem.csv": "a55853ecc687ff1bfd6bfc8a94606c76",
+    "results/07_primeiro_estagio.csv": "1b5f6e5ac419672fea9e5cccbcf790ee",
+    "data/derived/amostra.csv.gz": "58544efa69e4b3991ee2a07bd1e9c139",
+    "data/derived/amostra_minimo6.csv.gz": "9898bf26d2baf9427956b97645820e00",
+    "data/derived/amostra_minimo24.csv.gz": "2e21168d53e8ea68f4943121319ec894",
+    "data/derived/amostra_com_eletivas.csv.gz": "dd853f898a87c406578764d66d736b13",
+    "data/derived/amostra_so_contratos.csv.gz": "b771bc11d7261affdc4a8ceb4adc5db2",
+    "data/derived/amostra_sem_duvida.csv.gz": "44a5bce5d6d5b429831a2ad1bc207f84",
+    "data/derived/amostra_continuo.csv.gz": "2eb108d836c1f216272a3371e8cab199",
+    "data/derived/sih/desfechos_2015.csv.gz": "b55d2e014983b01cf0a75df16f1270f4",
+    "data/derived/sih/desfechos_2016.csv.gz": "58fafa8f49fd4ee6b65717833ec7b6ce",
+    "data/derived/sih/desfechos_2017.csv.gz": "9564f420688c75cb02311647974a0892",
+    "data/derived/sih/desfechos_2018.csv.gz": "cb7282de670642e75db3e9bc54b29594",
+    "data/derived/sih/desfechos_2019.csv.gz": "2e6f5f284049f3e8e3ed5e1b14b1a833",
+    "data/derived/sih/desfechos_2020.csv.gz": "525828a8343bed67952b1c0f4ee113ca",
+    "data/derived/sih/desfechos_2021.csv.gz": "116e22eba39eae72d140b10bc25d99de",
+    "data/derived/sih/desfechos_2022.csv.gz": "ff03de47a41b1fb19e4397a191e54ac8",
+    "data/derived/sih/desfechos_2023.csv.gz": "85060f6a9af3246382e946c30fdddd94",
+    "data/derived/sih/desfechos_2024.csv.gz": "9881c483bdeb6512f8f028f6a1643c65",
+    "data/derived/sih/desfechos_2025.csv.gz": "91b45fc7b16d626d35da08d6b86da437",
+    "data/derived/sih/desfechos_2026.csv.gz": "d503451feba777205977dff0bc3f285d"
+  },
+  "guarda_07": {
+    "n": 8308054,
+    "n_07": 8308054,
+    "f_sw": {
+      "tipo_filantropico": 125.94939655950083,
+      "tipo_lucrativo": 139.65235927051975,
+      "tipo_oss": 74.7919770996261
+    },
+    "f_sw_07": {
+      "tipo_filantropico": 125.9493966,
+      "tipo_lucrativo": 139.6523593,
+      "tipo_oss": 74.7919771
+    }
+  },
+  "inicio": "2026-12-03T23:45:31-03:00",
+  "fim": "2026-12-04T00:32:07-03:00",
+  "python": "3.13.18",
+  "pandas": "3.0.5",
+  "numpy": "2.5.3",
+  "pico_memoria_mb": 5155
+}
