@@ -1450,3 +1450,19 @@ files in temporary folders only.
   `results/11_execucao.json`. The WRE p-value and the clustered p-value of each primary contrast fall on the same
   side of its Holm threshold (`wre_discorda` False for both).
 - Nothing in the code, the samples or the specifications was changed after the outcomes were read.
+
+## 04/12/2026: resource denominators and the resource comparison on real data (plan Task 9, Step 3)
+
+- `code/12_recursos_sih.py`, code at e1b8124 (rules of commits e4a7262 and f2ce9bd, decided before any resource
+  number was seen), on the author's computer in nine calls: 3,726 parts, no file missing; 143,611,191 records,
+  141,632,383 of `IDENT` 1 and 1,978,808 of `IDENT` 5; 28,319 duplicates removed within files; out of 2015-2025:
+  7,202,905 `IDENT` 1 records by date of admission and 66,456 `IDENT` 5 records by competence; 1,884,033 long-stay
+  records counted; no non-numeric `DIAS_PERM` or `VAL_TOT`. Output: 53,031 hospital-years, 6,137 hospitals,
+  134,429,478 admissions of 2015-2025.
+- `code/13_recursos.py` in the cloud, on `recursos.csv.gz` (Task 1) and `recursos_sih.csv.gz` staged from the
+  author's computer: sample funnel in `results/13_recursos_amostra.csv` (75,673 establishment-years with beds in the
+  main years; 32,764 without SUS admissions in the SIH, 64 with none, 7,983 without a four-condition admission of
+  the sample; 90 hospital-years of the sample with no CNES bed row); 34,862 hospital-years of 4,750 hospitals
+  (public 19,538, nonprofit 12,827, for-profit 2,009, OSS 488), 22,975 with at least 90% SUS beds. Measures with a
+  zero denominator: occupancy 45, per-survivor measures 2. Output `results/13_recursos.csv` (140 rows). Descriptive;
+  no test registered (plan Section 10).
